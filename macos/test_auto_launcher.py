@@ -619,7 +619,8 @@ class DatagramRouting(unittest.TestCase):
         relay = self.session.udp
         self.session.close()
         relay.close.assert_called_once()
-        self.command.assert_called_with('/sbin/pfctl', '-k', '192.0.2.2', '-k', '198.51.100.7')
+        for peer in ('198.51.100.7', '127.0.0.1'):
+            self.command.assert_any_call('/sbin/pfctl', '-k', '192.0.2.2', '-k', peer)
 
     def test_existing_session_scan_ignores_local_ports_and_other_peers(self):
         for listing, expected in (('p1\nn192.0.2.2:50000->198.51.100.7:3389\n', True),

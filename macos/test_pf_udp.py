@@ -97,12 +97,13 @@ def main():
                 source = next(iter(relay.flows))
                 pattern = re.compile(rf'{re.escape(SERVER)}:{port}\b')
                 assert pattern.search(pfctl('-s', 'state').stdout), 'Expected a PF state'
-                pfctl('-k', source[0], '-k', SERVER)
-                left = pattern.search(pfctl('-s', 'state').stdout)
+                for peer in (SERVER, '127.0.0.1'):
+                    pfctl('-k', source[0], '-k', peer)
+                left = [line for line in pfctl('-s', 'state').stdout.splitlines() if pattern.search(line)]
                 print('PASS redirected states are removed on shutdown' if not left else
                       'FAIL redirected states remain after shutdown')
                 if left:
-                    raise SystemExit(1)
+                    raise SystemExit('\n'.join(left))
             child.communicate('\n', timeout=5)
             child = None
             seen.clear()

@@ -344,10 +344,13 @@ class Session:
             self.udp.close()
             self.udp = None
             for source, destination in redirected:
-                try:
-                    command('/sbin/pfctl', '-k', source, '-k', destination)
-                except (OSError, subprocess.SubprocessError):
-                    pass
+                # The outgoing state names the server. Its loopback half names
+                # 127.0.0.1, where the redirect sent it.
+                for peer in (destination, '127.0.0.1'):
+                    try:
+                        command('/sbin/pfctl', '-k', source, '-k', peer)
+                    except (OSError, subprocess.SubprocessError):
+                        pass
         self.udp_state = 'off'
         if self.bridge:
             self.bridge.close()

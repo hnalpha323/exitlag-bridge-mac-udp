@@ -39,7 +39,7 @@ class Matching(unittest.TestCase):
         self.bundle('Unrelated', 'com.example.other')
         rdp = self.load()[-1]
         self.assertEqual((rdp.native, rdp.tcp, rdp.udp), (native, (3389,), (3389, 3391)))
-        self.assertIn(rdp.port, apps.COMPANION_PORTS)
+        self.assertIn(rdp.port, companion.COMPANION_PORTS)
 
     def test_local_file_overrides_adds_and_disables(self):
         self.bundle('Windows App', 'com.microsoft.rdc.macos')

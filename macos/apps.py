@@ -12,13 +12,10 @@ import re
 import stat
 
 from bridge import load_identities
+from wine_socket import EXTRA_PORTS, WOW_PORTS
 
 LOCAL_MAP = Path('/Library/Application Support/ExitLag Bridge/apps.map')
 APP_FOLDERS = (Path('/Applications'), Path('/Applications/Utilities'))
-# 51900 and 51901 serve TCP routing. 51904 and 51905 serve UDP routing.
-WOW_PORTS = {'era': 51902, 'forever': 51903}
-EXTRA_PORTS = range(51906, 51914)
-COMPANION_PORTS = frozenset((*WOW_PORTS.values(), *EXTRA_PORTS))
 # Name resolution, addressing and time must never depend on this helper.
 RESERVED = {53, 67, 68, 123, 137, 138, 5353, *range(51900, 51920)}
 

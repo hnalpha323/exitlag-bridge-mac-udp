@@ -11,8 +11,8 @@ import subprocess
 import tempfile
 import threading
 import time
-from apps import COMPANION_PORTS, WOW_PORTS
 from bridge import NativeIdentity, write_token
+from wine_socket import COMPANION_PORTS, WOW_PORTS
 
 
 # Exact hashes from earlier builds. Never replace an executable based on

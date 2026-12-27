@@ -5,8 +5,13 @@ import socket
 import stat
 import struct
 import time
-from apps import COMPANION_PORTS
 from bridge import address_bytes, parse_address, receive_exact
+
+# One loopback port per application. 51900 and 51901 serve TCP routing on the
+# Mac, and 51904 and 51905 serve UDP routing. The Linux package uses this file.
+WOW_PORTS = {'era': 51902, 'forever': 51903}
+EXTRA_PORTS = range(51906, 51914)
+COMPANION_PORTS = frozenset((*WOW_PORTS.values(), *EXTRA_PORTS))
 
 
 class DatagramSocket:
