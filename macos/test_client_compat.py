@@ -190,11 +190,19 @@ class ClientCompatibility(unittest.TestCase):
             compat.restore_client_compat(self.state)
         self.assertTrue(path.exists())
 
+    def test_intel_uses_opengl_and_falls_back_to_vulkan(self):
+        for intel, expected in ((True, ([], ['--vulkan-threaded'])),
+                                (False, (['--vulkan-threaded'], ['--vulkan']))):
+            with self.subTest(intel=intel), mock.patch.object(auto_agent, 'intel_mac', return_value=intel):
+                self.assertEqual((auto_agent.renderer(True, False), auto_agent.renderer(True, True)), expected)
+                self.assertEqual(auto_agent.renderer(False, False), [])
+
     def test_verified_client_retries_on_vulkan_without_returning_to_opengl(self):
         def check_runtime(*args, **kwargs):
             self.assertEqual(self.install(), 'current')
         with mock.patch.object(auto_agent, 'HERE', self.assets.parent), \
                 mock.patch.object(auto_agent, 'STATE', self.state), \
+                mock.patch.object(auto_agent, 'intel_mac', return_value=False), \
                 mock.patch('client_app.prepare_client_app', return_value=self.state / 'ExitLag.app'), \
                 mock.patch('window_driver.install_window_driver', return_value='current'), \
                 mock.patch.object(auto_agent.subprocess, 'run', side_effect=check_runtime), \

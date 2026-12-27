@@ -219,6 +219,25 @@ def finish_previous_session(log):
         reset_client_runtime(log)
 
 
+def intel_mac():
+    query = subprocess.run(['/usr/sbin/sysctl', '-in', 'hw.optional.arm64'],
+                           capture_output=True, text=True, timeout=3)
+    return query.stdout.strip() != '1'
+
+
+def renderer(matched, alternate):
+    """Launch flags for the dashboard. No flag selects OpenGL.
+
+    On Apple Silicon, OpenGL crashed the 5.25.0 client during startup. On an
+    Intel Mac it starts normally, while Vulkan makes the window flash white.
+    """
+    if matched and intel_mac():
+        return ['--vulkan-threaded'] if alternate else []
+    if alternate:
+        return ['--vulkan']
+    return ['--vulkan-threaded'] if matched else []
+
+
 def start_client(executable, log, *, alternate_renderer=False, udp=False):
     from client_app import prepare_client_app
     from bridge_setup.client_compat import install_client_compat
@@ -228,9 +247,7 @@ def start_client(executable, log, *, alternate_renderer=False, udp=False):
         profile = install_client_compat(STATE, executable, HERE / 'payloads')
         if profile == 'preserved':
             print('Client compatibility skipped because the private components were modified', flush=True)
-    # On 5.25.0 both OpenGL modes crashed during startup. Keep retries on
-    # Vulkan and switch only the Qt render loop. Older clients keep their
-    # software OpenGL default for Dock restore.
+    # Older clients keep their software OpenGL default for Dock restore.
     matched = profile in ('installed', 'current')
     try:
         # Only the 5.25.0 components contain the UDP channel.
@@ -260,10 +277,7 @@ def start_client(executable, log, *, alternate_renderer=False, udp=False):
                    env=environment, cwd=STATE, stdin=subprocess.DEVNULL,
                    stdout=log, stderr=log, check=True, timeout=45)
     arguments = ['/usr/bin/open', '-n', '-a', str(app), '--args', '--bridge-launch']
-    if matched and not alternate_renderer:
-        arguments.append('--vulkan-threaded')
-    elif alternate_renderer:
-        arguments.append('--vulkan')
+    arguments += renderer(matched, alternate_renderer)
     return subprocess.Popen(arguments, cwd=STATE, stdin=subprocess.DEVNULL,
                             stdout=log, stderr=log, start_new_session=True)
 

@@ -40,7 +40,8 @@ No Intel Mac binary is provided. The Mac installers are unsigned and not notariz
 
 ## Why is the Mac dashboard flashing white?
 
-The updated launcher uses threaded Vulkan for the verified 5.25.0 dashboard.
+The updated launcher uses threaded Vulkan for the verified 5.25.0 dashboard on
+Apple Silicon, and OpenGL on Intel Macs, where Vulkan made the window flash.
 Loading apps can pause at 80% for a while. If the window stays white or
 route analysis stalls, finish any sign-in check and close WoW. With routing
 inactive, choose **Restart unresponsive dashboard** in the bridge menu.
