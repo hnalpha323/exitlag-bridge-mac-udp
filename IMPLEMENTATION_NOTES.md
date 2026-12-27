@@ -56,6 +56,7 @@ the launcher now creates before it starts the client.
 | File | Change |
 |---|---|
 | `macos/udp_relay.py` | New. UDP channel, flows and fallback |
+| `macos/latency.py`, `macos/app/LatencyView.swift` | New. Optional latency comparison for Remote Desktop |
 | `macos/apps.py`, `macos/apps.default.map` | New. Application and port matching, with Remote Desktop as the default |
 | `macos/pf_plan.py` | Port rules for TCP and UDP that exclude local networks |
 | `macos/bridge.py` | UDP support in the socket owner and PF lookups |

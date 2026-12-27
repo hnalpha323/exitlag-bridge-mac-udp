@@ -613,6 +613,36 @@ class DatagramRouting(unittest.TestCase):
         self.session.enable()
         self.assertIn('proto udp', self.session.rules.read_text())
 
+    def test_latency_switch_reaches_the_helper_and_is_off_by_default(self):
+        control = self.folder / 'control'
+        c.publish(control, os.getuid(), {})
+        status = dict(epoch='e', updated_at=time.time())
+        def pulse():
+            lease = agent.Lease.__new__(agent.Lease)
+            lease.parent, lease.enabled, lease.stop_event = os.getpid(), True, mock.Mock()
+            lease.stop_event.is_set.side_effect = [False, False, True]
+            lease.stop_event.wait.return_value = True
+            with mock.patch.object(agent, 'runtime_for', return_value=self.folder), \
+                    mock.patch.object(agent, 'read_private', return_value=(status, 0)):
+                lease.pulse()
+            return c.read_private(control, os.getuid())[0]
+        self.assertEqual(pulse(), dict(version=1, epoch='e', run=True))
+        (self.folder / 'measure-latency').touch()
+        request = pulse()
+        self.assertIs(request['measure'], True)
+        self.assertTrue(c.valid_request(request, 'e'))
+        flow = dict(active=True, pid=5, original='198.51.100.7:3389', relay=True)
+        self.session.apps = [App('app51906', '/bin/rdp', r'C:\rdp.exe', 51906, (3389,), (), True)]
+        with mock.patch.object(service, 'LatencyMonitor') as monitor:
+            self.session.measure(False, dict(flows=[flow]))
+            monitor.assert_not_called()
+            self.session.measure(True, dict(flows=[flow]))
+            monitor.return_value.update.assert_called_once_with(
+                (5, r'C:\rdp.exe', ('198.51.100.7', 3389), True))
+            self.session.measure(False, dict(flows=[flow]))
+            monitor.return_value.close.assert_called_once()
+            self.assertIsNone(self.session.latency)
+
     def test_closing_removes_redirected_states(self):
         self.session.udp.channel.connected = True
         self.session.enable()

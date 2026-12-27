@@ -23,7 +23,7 @@ jobs:
       - name: Check routing, matching and setup logic
         working-directory: macos
         run: >-
-          python3 -m unittest test_apps test_udp_relay test_bridge test_pf_plan test_session_control
+          python3 -m unittest test_apps test_udp_relay test_latency test_bridge test_pf_plan test_session_control
           test_wine_socket test_recover test_auto_launcher test_client_app test_window_driver
           test_client_compat test_doctor test_forever_tcp test_vm_tunnel
       - name: Intercept UDP with the real packet filter

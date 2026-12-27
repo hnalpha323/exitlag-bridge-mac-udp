@@ -33,6 +33,15 @@ def publish_status(value):
         pass
 
 
+def measuring():
+    """The launcher creates this file while its latency switch is on."""
+    try:
+        info = (STATE / 'measure-latency').lstat()
+        return stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid()
+    except OSError:
+        return False
+
+
 class Lease:
     def __init__(self, parent):
         self.parent = parent
@@ -47,8 +56,11 @@ class Lease:
             try:
                 status, _ = read_private(runtime / 'status.json', os.getuid())
                 if time.time() - status['updated_at'] < 3:
-                    write_control(runtime / 'control', os.getuid(), dict(version=1, epoch=status['epoch'],
-                        run=self.enabled and not STOPPING and alive(self.parent) and not self.stop_event.is_set()))
+                    request = dict(version=1, epoch=status['epoch'],
+                        run=self.enabled and not STOPPING and alive(self.parent) and not self.stop_event.is_set())
+                    if measuring():
+                        request['measure'] = True
+                    write_control(runtime / 'control', os.getuid(), request)
             except (OSError, ValueError, KeyError):
                 pass
             if self.stop_event.wait(1):
@@ -449,7 +461,7 @@ def main():
                 stage, message = routing_status(service, games, companions, received)
             value = dict(stage=stage, message=message, updated_at=time.time(), client_pid=client_pid, games=[
                 app.label for app in apps if app.native in companions],
-                udp=(service or {}).get('udp'), app_tcp=(service or {}).get('app_tcp'),
+                udp=(service or {}).get('udp'), latency=(service or {}).get('latency'), app_tcp=(service or {}).get('app_tcp'),
                 routing=bool(service and service.get('routing')), relay_active=(service or {}).get('relay_active', 0),
                 restart_agent_pid=os.getpid() if restart_available else None,
                 extra_tcp_servers=(service or {}).get('extra_tcp_servers'),

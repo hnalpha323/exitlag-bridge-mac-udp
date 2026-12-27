@@ -86,6 +86,23 @@ whether the session itself uses UDP.
 If you see `refused` or `held` on a real route, please open an issue. It would
 show how the client handles UDP.
 
+## Compare latency
+
+Choose **Show routing status** in the menu bar and turn on **Measure Remote
+Desktop latency**. It is off each time the bridge starts. While a session opened
+through the bridge is connected, the helper opens a connection to your server
+every 15 seconds, directly and through ExitLag. On each, it sends the first RDP
+message and times the answer. It never signs in.
+
+The window shows the median, jitter and failed checks from up to 20 results.
+`python3 macos/doctor.py --routes` prints the same numbers.
+
+- It measures TCP. The UDP part of a session can perform differently.
+- Failed checks are not packet loss. The relay's TCP connection hides lost packets.
+- The ExitLag column stays empty when the session itself is not relayed.
+- Your server may log these connections, and security software may block an
+  address that makes many of them. Check with the owner of a managed server.
+
 ## What is verified
 
 | Check | Result |
@@ -95,6 +112,7 @@ show how the client handles UDP.
 | UDP and TCP through the real shim and Wine companion, with a stand-in client | Passed. 500 datagram round trips, median 1.4 ms |
 | Fallback to direct when the client stops, stalls or refuses | Passed |
 | UDP interception, process matching and return addresses with the real PF | Passed in CI on macOS 15, Intel and Apple Silicon |
+| Latency comparison through the Wine companion, with simulated servers | Passed |
 | The official client signs in under Wine on Intel | **Not tested** |
 | TCP Remote Desktop through an ExitLag relay | **Not tested** |
 | UDP Remote Desktop through an ExitLag relay | **Not tested** |

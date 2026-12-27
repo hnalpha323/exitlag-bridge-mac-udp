@@ -203,7 +203,7 @@ The app build creates a signed-local app and installer in `macos/app/dist`. It d
 
 ```sh
 cd macos
-python3 -m unittest -v test_bridge.py test_pf_plan.py test_session_control.py test_wine_socket.py test_recover.py test_auto_launcher.py test_client_app.py test_window_driver.py test_client_compat.py test_doctor.py test_forever_tcp.py test_vm_tunnel.py test_apps.py test_udp_relay.py
+python3 -m unittest -v test_bridge.py test_pf_plan.py test_session_control.py test_wine_socket.py test_recover.py test_auto_launcher.py test_client_app.py test_window_driver.py test_client_compat.py test_doctor.py test_forever_tcp.py test_vm_tunnel.py test_apps.py test_udp_relay.py test_latency.py
 ```
 
 Two more tests cover UDP outside Python. The first uses the real packet filter

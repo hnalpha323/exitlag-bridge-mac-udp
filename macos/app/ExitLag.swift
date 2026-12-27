@@ -10,6 +10,7 @@ struct UDPStatus: Decodable, Sendable {
 
 struct Status: Decodable, Sendable {
     let udp: UDPStatus?
+    let latency: LatencyStatus?
     let stage: String
     let message: String
     let updated_at: Double
@@ -47,6 +48,16 @@ func readStatus() -> Status? {
     @Published var preparingTCP = false
     @Published var tcpMessage: String?
     @Published var setupMessage = "Download the Windows installer from ExitLag, then choose the .exe below."
+    // Off at every launch, so an old choice never contacts a server by itself.
+    @Published var measuring = false {
+        didSet {
+            let marker = folder.appendingPathComponent("measure-latency")
+            if measuring {
+                if !FileManager.default.createFile(atPath: marker.path, contents: nil,
+                                                   attributes: [.posixPermissions: 0o600]) { measuring = false }
+            } else { try? FileManager.default.removeItem(at: marker) }
+        }
+    }
     private var agent: Process?
     private var setup: Process?
     private let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/ExitLag Mac Bridge")
@@ -64,6 +75,7 @@ func readStatus() -> Status? {
     }
     init() {
         Session.launcher = self
+        try? FileManager.default.removeItem(at: folder.appendingPathComponent("measure-latency"))
         needsSetup = !clientInstalled
         if !needsSetup { start() }
         Task {
@@ -303,6 +315,8 @@ func readStatus() -> Status? {
                     Text("\(extra) additional TCP server\(extra == 1 ? "" : "s") learned. Reconnect to the same server to try the new route.")
                         .font(.callout).fixedSize(horizontal: false, vertical: true)
                 }
+                Divider()
+                LatencyView(latency: launcher.status?.latency, enabled: $launcher.measuring)
                 Divider()
                 VStack(alignment: .leading, spacing: 8) {
                     Text("WoW Forever").font(.headline)

@@ -15,6 +15,7 @@ from bridge import load_identities
 from wine_socket import EXTRA_PORTS, WOW_PORTS
 
 LOCAL_MAP = Path('/Library/Application Support/ExitLag Bridge/apps.map')
+RDP_CLIENT = 'bundle:com.microsoft.rdc.macos'
 APP_FOLDERS = (Path('/Applications'), Path('/Applications/Utilities'))
 # Name resolution, addressing and time must never depend on this helper.
 RESERVED = {53, 67, 68, 123, 137, 138, 5353, *range(51900, 51920)}
@@ -28,6 +29,7 @@ class App:
     port: int
     tcp: tuple = ()
     udp: tuple = ()
+    rdp: bool = False       # Latency checks speak this protocol only
 
     @property
     def config(self):
@@ -137,5 +139,5 @@ def load_apps(wow_map, default_map, *, local=read_local, resolve=bundle_executab
             continue
         natives.add(native)
         identities.add(identity.lower())
-        apps.append(App(f'app{port}', native, identity, port, *allowed))
+        apps.append(App(f'app{port}', native, identity, port, *allowed, source == RDP_CLIENT))
     return apps

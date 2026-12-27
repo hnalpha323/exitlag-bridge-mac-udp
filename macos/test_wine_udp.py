@@ -10,6 +10,7 @@ only imitates the callback interface. A pass is not evidence of live routing.
 SPDX-License-Identifier: GPL-3.0-only
 """
 import argparse
+import json
 import os
 from pathlib import Path
 import secrets
@@ -20,11 +21,14 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from types import SimpleNamespace
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / 'macos'), str(ROOT / 'installers')]
+import latency
 from bridge import write_token
 from build_runtime import zig_tool
 from companion import Companion, companion_path
@@ -47,6 +51,27 @@ def build(folder):
                      str(source / 'nfapi.lib'), '-femit-bin=probe.exe']):
         subprocess.run([zig, *command], cwd=folder, check=True)
     shutil.copy2(ROOT / 'installers/payloads/client-5.25.0/nfapi.dll', folder / 'nfapi.dll')
+
+
+class RdpServer:
+    """Confirms an RDP connection after a known delay with some variation."""
+    def __init__(self, delay, variation, setup=0):
+        self.sock = socket.create_server(('127.0.0.1', 0))
+        self.endpoint = self.sock.getsockname()
+
+        def serve(client, number):
+            with client:
+                time.sleep(setup)
+                if client.recv(100) == latency.HELLO:
+                    time.sleep(delay + variation * (number % 2))
+                    client.sendall(bytes.fromhex('030000130ed000001234000200080002000000'))
+
+        def run():
+            number = 0
+            while True:
+                threading.Thread(target=serve, args=(self.sock.accept()[0], number), daemon=True).start()
+                number += 1
+        threading.Thread(target=run, daemon=True).start()
 
 
 def main():
@@ -135,6 +160,19 @@ def main():
             channel.close()
             server.close()
             print('PASS a TCP connection for the same application is carried')
+            slow, fast = RdpServer(.14, .01), RdpServer(.09, .003, setup=.1)
+            with mock.patch.multiple(latency, SETTLE=.3, INTERVAL=.2):
+                monitor = latency.LatencyMonitor(lambda pid, identity, source, server: adapter.connect(
+                    SimpleNamespace(select_route=lambda *_: fast.endpoint), pid, identity, source, server))
+                monitor.update((os.getpid(), APP, slow.endpoint, True))
+                deadline = time.monotonic() + 20
+                while monitor.snapshot()['relay']['checks'] < 8 and time.monotonic() < deadline:
+                    time.sleep(.05)
+                result = monitor.snapshot()
+                monitor.close()
+            assert not result['direct']['failed'] and not result['relay']['failed'], result
+            assert 135 < result['direct']['latency_ms'] < 175 and 85 < result['relay']['latency_ms'] < 125, result
+            print('PASS latency checks report both paths:', json.dumps(result))
             process.kill()
             subprocess.run([str(wine), 'taskkill', '/IM', 'probe.exe', '/F'], env=environment,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)

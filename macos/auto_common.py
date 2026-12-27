@@ -94,5 +94,6 @@ def atomic_private(path, value):
 
 
 def valid_request(value, epoch):
-    return (set(value) == {'version', 'epoch', 'run'} and value.get('version') == 1
+    return (set(value) - {'measure'} == {'version', 'epoch', 'run'} and value.get('version') == 1
+            and type(value.get('measure', False)) is bool
             and value.get('epoch') == epoch and type(value.get('run')) is bool)

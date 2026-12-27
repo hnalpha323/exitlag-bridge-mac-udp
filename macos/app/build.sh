@@ -41,7 +41,7 @@ rm -rf "$here/build" "$here/package"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/bridge/build" "$payload/Applications" "$root" "$payload/Library/LaunchDaemons" "$here/package/scripts"
 python3 "$source/../installers/build_runtime.py" python --arch "$arch" --output "$root/python"
 python3 "$source/build-window-driver.py" --output "$app/Contents/Resources/bridge/window-driver"
-/usr/bin/xcrun swiftc -target "$arch-apple-macos15.0" -O -parse-as-library "$here/ExitLag.swift" -o "$app/Contents/MacOS/ExitLag"
+/usr/bin/xcrun swiftc -target "$arch-apple-macos15.0" -O -parse-as-library "$here/ExitLag.swift" "$here/LatencyView.swift" -o "$app/Contents/MacOS/ExitLag"
 /usr/bin/xcrun swiftc -target "$arch-apple-macos15.0" -O "$here/client-icon.swift" -o "$app/Contents/Resources/bridge/set-client-icon"
 /usr/bin/codesign --force --sign - "$app/Contents/Resources/bridge/set-client-icon"
 plugin="$app/Contents/Resources/bridge/ExitLagIcon.docktileplugin"
@@ -95,7 +95,7 @@ PLIST
 /bin/chmod -R a+rX,go-w "$app"
 /usr/bin/codesign --force --sign - "$app"
 /usr/bin/ditto "$app" "$payload/Applications/ExitLag Bridge.app"
-for file in entry.py auto_service.py auto_common.py apps.py bridge.py wine_socket.py pf_plan.py wow_sockets.py udp_relay.py games.auto.map apps.default.map; do
+for file in entry.py auto_service.py auto_common.py apps.py bridge.py wine_socket.py pf_plan.py wow_sockets.py udp_relay.py latency.py games.auto.map apps.default.map; do
   /bin/cp "$source/$file" "$root/$file"
   /bin/chmod 644 "$root/$file"
 done

@@ -282,6 +282,7 @@ def routes_report():
         status, _ = read_private(runtime_for(os.getuid()) / 'status.json', os.getuid())
         if 0 <= time.time() - status['updated_at'] < 3:
             result.update(tcp=status.get('app_tcp'), udp=status.get('udp') or {'state': 'unavailable'},
+                          latency=status.get('latency') or 'off',
                           routing=status.get('routing') is True)
     except (OSError, KeyError, ValueError, TypeError):
         pass

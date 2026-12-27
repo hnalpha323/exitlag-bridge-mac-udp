@@ -15,6 +15,7 @@ import time
 from apps import load_apps
 from auto_common import publish, read_private, read_user_file, runtime_for, valid_request
 from bridge import Bridge, pf_original_destination, write_token
+from latency import LatencyMonitor, session_target
 from pf_plan import make_rules
 from udp_relay import PROXY_PORT as UDP_PROXY_PORT, UdpRelay
 from wine_socket import ReloadingWineSocketAdapter
@@ -207,6 +208,7 @@ class Session:
         self.udp_state = 'off'
         self.udp_installed = False
         self.udp_retry = 0
+        self.adapter = self.latency = None
 
     def start(self):
         self.apps = load_apps(HERE / 'games.auto.map', HERE / 'apps.default.map')
@@ -214,6 +216,7 @@ class Session:
         state = USER_HOME / 'Library/Application Support/ExitLag Mac Bridge'
         configurations = {app.identity: (state / app.config, app.port) for app in self.apps}
         adapter = ReloadingWineSocketAdapter(configurations, UID, identities.values())
+        self.adapter = adapter
         token = secrets.token_bytes(32)
         try:
             self.bridge = Bridge(token, identities, use_pf=True, socket_adapter=adapter)
@@ -225,6 +228,19 @@ class Session:
         except BaseException:
             self.close()
             raise
+
+    def measure(self, enabled, snapshot):
+        """Contact the server only while the user has this switched on."""
+        if not enabled or not self.bridge:
+            if self.latency:
+                self.latency.close()
+                self.latency = None
+            return
+        if self.latency is None:
+            bridge, adapter = self.bridge, self.adapter
+            self.latency = LatencyMonitor(lambda pid, identity, source, server: adapter.connect(
+                bridge, pid, identity, source, server))
+        self.latency.update(session_target(snapshot, self.apps))
 
     def ports(self, protocol):
         return tuple(sorted({port for app in self.apps for port in getattr(app, protocol)}))
@@ -335,6 +351,7 @@ class Session:
         release_lease()
 
     def close(self):
+        self.measure(False, {})
         self.disable()
         self.servers = GameServers()
         if self.udp:
@@ -385,7 +402,7 @@ def main():
     session = Session()
     last_stamp = None
     last_pulse = 0
-    last_run = False
+    last_run = last_measure = False
     retry_at = 0
     for signum in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
         signal.signal(signum, stop)
@@ -397,7 +414,7 @@ def main():
                 if valid_request(request, epoch):
                     if stamp != last_stamp:
                         last_stamp, last_pulse = stamp, now
-                    last_run = request['run']
+                    last_run, last_measure = request['run'], request.get('measure', False)
                 else:
                     last_run = False
             except BlockingIOError:
@@ -412,6 +429,7 @@ def main():
                         session.start()
                     if session.bridge:
                         snapshot = session.bridge.snapshot()
+                        session.measure(last_measure, snapshot)
                         if snapshot['shim_connected']:
                             session.enable(snapshot['attributed'])
                             stage, message = 'ready', 'Ready for a supported application'
@@ -433,6 +451,7 @@ def main():
                          tcp_3724_by_pid=game_tcp_metrics(snapshot),
                          app_tcp=app_tcp_metrics(snapshot, session.apps),
                          udp=udp_metrics(session.udp, session.udp_state),
+                         latency=session.latency.snapshot() if session.latency else None,
                          **active_relay_metrics(snapshot),
                          bytes_sent=snapshot.get('relay_bytes_sent', 0), bytes_received=snapshot.get('relay_bytes_received', 0),
                          errors=snapshot.get('errors', 0), adapter_errors=snapshot.get('adapter_errors', 0),
