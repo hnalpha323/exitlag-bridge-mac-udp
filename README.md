@@ -1,5 +1,16 @@
 # ExitLag for Linux and macOS — ExitLag Bridge
 
+> **This is a derivative of [Cheaux/exitlag-bridge](https://github.com/Cheaux/exitlag-bridge).**
+> It adds Intel Mac builds, experimental UDP handling on macOS and Remote
+> Desktop matching. The design, the Linux support and the game results below are
+> upstream's work. Release and issue links point to upstream, whose packages do
+> not include these changes. Report problems with the additions in this
+> repository. Both projects are GPL-3.0-only.
+>
+> **UDP routing through ExitLag has not been observed on macOS yet.**
+> [Status, setup and limits](docs/macos-udp-rdp.md) ·
+> [Implementation notes](IMPLEMENTATION_NOTES.md)
+
 Run the official ExitLag Windows client on **Arch Linux**, **Ubuntu** and **Apple Silicon Mac**
 with this unofficial, open-source compatibility bridge. ExitLag Bridge provides
 graphical installers, a Wine compatibility layer and native game-traffic routing.
@@ -32,7 +43,8 @@ For the official **ExitLag 5.25.0 x64** client, use the
 | Platform | Get Bridge 0.4.1 | Requirements |
 |---|---|---|
 | Linux x86_64 | [Portable archive](https://github.com/Cheaux/exitlag-bridge/releases/download/v0.4.1-alpha.4/exitlag-bridge-0.4.1-linux-x86_64.tar.gz) · [Ubuntu package](https://github.com/Cheaux/exitlag-bridge/releases/download/v0.4.1-alpha.4/exitlag-bridge_0.4.1-2_amd64.deb) · [Linux setup guide](docs/linux.md) | [Arch and CachyOS](docs/arch-linux.md) use the portable archive. Ubuntu can use the archive or the Debian package. |
-| Apple Silicon Mac | [Build and install the Mac package](installers/README.md#macos). | macOS 15+, Rosetta and a supported WoW installation. Routing covers IPv4 TCP only. |
+| Apple Silicon Mac | [Build and install the Mac package](installers/README.md#macos). | macOS 15+ and Rosetta. IPv4 TCP for WoW and Remote Desktop, with experimental UDP for Remote Desktop. |
+| Intel Mac | [Build and install the Mac package](installers/README.md#macos). | macOS 15+. Rosetta is not needed. Same routing as Apple Silicon. |
 
 On Linux, open **ExitLag**. The single shortcut starts the bridge and the
 official client together. **Choose your game and apply its route in the
@@ -111,7 +123,7 @@ See [compatibility and evidence](docs/compatibility.md) for limits and use the
 
 ## macOS compatibility bridge
 
-The [Mac launcher](macos/README.md) opens the official dashboard and shows routing status in the menu bar. The bridge routes selected WoW IPv4 TCP connections. UDP and IPv6 stay direct. For Forever, close the game and choose **Show routing status → Use TCP for next launch** to try both connections over TCP. Compare Home and World in WoW.
+The [Mac launcher](macos/README.md) opens the official dashboard and shows routing status in the menu bar. The bridge routes selected WoW IPv4 TCP connections, and [Remote Desktop over TCP with experimental UDP](docs/macos-udp-rdp.md). IPv6 and WoW UDP stay direct. For Forever, close the game and choose **Show routing status → Use TCP for next launch** to try both connections over TCP. Compare Home and World in WoW.
 
 The release-preparation installers provide fresh setup on macOS and Linux. Users download the official Windows `.exe` from ExitLag, choose it in the bridge, and complete the vendor wizard themselves. Wine is downloaded separately from pinned upstream releases and checked by SHA-256. No proprietary client or account state is bundled. See [`installers/README.md`](installers/README.md) for packages, requirements, validation limits and removal.
 

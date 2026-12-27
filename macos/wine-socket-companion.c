@@ -138,7 +138,8 @@ void entry(void) {
             if (port_text[i] < '0' || port_text[i] > '9') ExitProcess(11);
             port = port * 10 + port_text[i] - '0';
         }
-        if (port != 51902 && port != 51903) ExitProcess(11);
+        /* Must match COMPANION_PORTS in apps.py. */
+        if (port != 51902 && port != 51903 && (port < 51906 || port > 51913)) ExitProcess(11);
     }
     DWORD p = GetEnvironmentVariableW((const WCHAR *)L"EXITLAG_COMPANION_PID_FILE", pid_path, 1024);
     DWORD h = GetEnvironmentVariableW((const WCHAR *)L"EXITLAG_COMPANION_HEARTBEAT", heartbeat_path, 1024);

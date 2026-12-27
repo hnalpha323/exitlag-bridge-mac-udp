@@ -7,12 +7,15 @@ import ctypes
 import json
 import os
 from pathlib import Path
+import platform
 import shutil
 import subprocess
 import sys
 import time
 
 from wow_sockets import outside_ranges, public_peer
+
+RESOURCES = Path('/Applications/ExitLag Bridge.app/Contents')
 
 
 def transfer_counts(listing, protocol, port, sample):
@@ -227,6 +230,68 @@ def watch_wow(*, summary=False):
         time.sleep(2)
 
 
+def architectures(path):
+    """The CPU types in a Mach-O file, or None when it is missing or not one."""
+    if not path.is_file():
+        return None
+    query = subprocess.run(['/usr/bin/lipo', '-archs', str(path)], capture_output=True, text=True, timeout=5)
+    return sorted(query.stdout.split()) if query.returncode == 0 else None
+
+
+def host_report(state, app=RESOURCES):
+    """Can the installed programs run on this CPU, and do they need Rosetta?"""
+    query = subprocess.run(['/usr/sbin/sysctl', '-n', 'hw.optional.arm64'],
+                           capture_output=True, text=True, timeout=3)
+    cpu = 'arm64' if query.stdout.strip() == '1' else 'x86_64'
+    wine = state / 'runtime/bin/wine'
+    files = dict(launcher=app / 'MacOS/ExitLag', wine=wine,
+                 helper_python=Path('/Library/PrivilegedHelperTools/local.cheaux.ExitLagRouting/python/bin/python3'))
+    result = {'cpu': cpu, 'macos': platform.mac_ver()[0]}
+    for name, path in files.items():
+        found = architectures(path)
+        result[name] = dict(architectures=found, native=cpu in found) if found else 'not installed'
+    # Wine's Mac build is x86_64. An Intel Mac runs it directly.
+    result['rosetta_required'] = cpu == 'arm64'
+    return result
+
+
+UDP_STATES = {
+    'off': 'The bridge is not running',
+    'unavailable': 'The helper could not open its UDP ports. See /var/log/cheaux-exitlag.log',
+    'waiting_client': 'Waiting for the UDP channel of an ExitLag 5.25.0 client started by the bridge',
+    'waiting_existing_session': 'An app already uses a routed UDP port. Close that session to start capturing',
+    'error': 'The UDP firewall rules could not be loaded. Retrying',
+    'ready': 'Capturing new UDP flows',
+}
+
+
+def routes_report():
+    """Port-routed applications and what the helper has done with their flows."""
+    from apps import load_apps
+    from auto_common import read_private, runtime_for
+    here = Path(__file__).resolve().parent
+    notes = []
+    apps = load_apps(here / 'games.auto.map', here / 'apps.default.map',
+                     log=lambda text, **_: notes.append(text))
+    result = {'apps': [dict(app=app.label, windows_path=app.identity, tcp=app.tcp, udp=app.udp)
+                       for app in apps if app.tcp or app.udp],
+              'tcp': None, 'udp': {'state': 'off'}}
+    if notes:
+        result['notes'] = notes
+    try:
+        status, _ = read_private(runtime_for(os.getuid()) / 'status.json', os.getuid())
+        if 0 <= time.time() - status['updated_at'] < 3:
+            result.update(tcp=status.get('app_tcp'), udp=status.get('udp') or {'state': 'unavailable'},
+                          routing=status.get('routing') is True)
+    except (OSError, KeyError, ValueError, TypeError):
+        pass
+    udp = result['udp']
+    udp['detail'] = UDP_STATES.get(udp.get('state'), 'Unknown state')
+    # Counters from both directions are the only evidence of a round trip.
+    udp['round_trip_through_client'] = bool(udp.get('relayed_both_ways'))
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--wine", type=Path)
@@ -234,7 +299,14 @@ def main():
     parser.add_argument("--wow", action="store_true", help="Show IPv4 game and proxy socket counts only")
     parser.add_argument("--watch", action="store_true", help="With --wow, print only changes every two seconds")
     parser.add_argument("--summary", action="store_true", help="With --wow, show routing counts without byte totals")
+    parser.add_argument("--routes", action="store_true",
+                        help="Show TCP and UDP routing for the applications in apps.map, such as RDP")
     args = parser.parse_args()
+    if args.routes:
+        if sys.platform != "darwin" or os.geteuid() == 0:
+            parser.error("Run --routes as the signed-in user on macOS")
+        print(json.dumps(routes_report(), indent=2))
+        return
     if args.summary and not args.wow:
         parser.error("--summary requires --wow")
     if args.watch:
@@ -257,9 +329,10 @@ def main():
         "windows_driver_stub_built":(here/"build/nfextlag.sys").is_file(),
         "pfctl":shutil.which("pfctl"),
         "administrator":os.geteuid()==0,
-        "udp_routing":False,
+        "udp_relay_available":(here/"udp_relay.py").is_file(),
         "live_exitlag_validation":"not performed"}
     if sys.platform=="darwin":
+        results["host"]=host_report(Path.home()/"Library/Application Support/ExitLag Mac Bridge")
         try:
             ctypes.CDLL("/usr/lib/libproc.dylib")
             results["native_process_attribution"]=True

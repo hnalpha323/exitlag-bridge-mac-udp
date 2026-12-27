@@ -59,7 +59,7 @@ def main():
     bison = shutil.which('bison', path=env['PATH'])
     if not bison or ' 3.' not in subprocess.check_output([bison, '--version'], text=True).splitlines()[0]:
         raise RuntimeError('Build the pinned Windows payloads first to prepare Bison 3')
-    mapping = '-ffile-prefix-map=' + str(REPO) + '=/build/exitlag-bridge'
+    mapping = '-ffile-prefix-map=' + str(BUILD) + '=/build/exitlag-bridge/build/installer'
     env.update(CC='clang -arch x86_64', CXX='clang++ -arch x86_64', OBJC='clang -arch x86_64',
                CFLAGS='-O2 -mmacosx-version-min=15.0 ' + mapping,
                OBJCFLAGS='-O2 -mmacosx-version-min=15.0 ' + mapping,

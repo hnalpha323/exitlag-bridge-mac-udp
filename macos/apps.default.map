@@ -1,0 +1,4 @@
+# Applications routed by destination port on macOS, in addition to WoW.
+# SOURCE<Tab>WINDOWS_PATH<Tab>PORTS   (PORTS: tcp:N and udp:N, comma separated, or "off")
+# Local additions belong in /Library/Application Support/ExitLag Bridge/apps.map
+bundle:com.microsoft.rdc.macos	C:\Windows\System32\mstsc.exe	tcp:3389,udp:3389,udp:3391

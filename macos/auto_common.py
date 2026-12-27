@@ -27,6 +27,21 @@ def read_private(path, uid, limit=16384):
         os.close(fd)
 
 
+def read_user_file(path, uid, size):
+    """Read a small secret inside a private folder of the installation user."""
+    for item, kind, mode in ((path.parent, stat.S_ISDIR, 0o077), (path, stat.S_ISREG, 0o077)):
+        info = item.lstat()
+        if not kind(info.st_mode) or info.st_uid != uid or info.st_mode & mode:
+            raise ValueError('Unexpected private file')
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd) as stream:
+        info = os.fstat(stream.fileno())
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != uid or info.st_nlink != 1
+                or info.st_mode & 0o077 or info.st_size != size):
+            raise ValueError('Unexpected private file')
+        return stream.read(size)
+
+
 def write_control(path, uid, value):
     """The root-owned parent prevents a user replacing the control file."""
     data = (json.dumps(value, separators=(',', ':')) + '\n').encode()

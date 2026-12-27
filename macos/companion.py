@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 import threading
 import time
+from apps import COMPANION_PORTS, WOW_PORTS
 from bridge import NativeIdentity, write_token
 
 
@@ -39,6 +40,21 @@ def image_digest(data):
     return hashlib.sha256(data[:pe + 8] + bytes(4) + data[pe + 12:]).hexdigest()
 
 
+def companion_path(prefix, identity):
+    """Map C:\\... into the prefix, reusing folders that differ only in case."""
+    parts = identity.replace("\\", "/").split("/")
+    if parts[0].lower() != "c:" or any(part in ("", ".", "..") for part in parts[1:]):
+        raise ValueError("Expected an explicit companion path on C:")
+    path = prefix / "drive_c"
+    for part in parts[1:-1]:
+        try:
+            part = next((p.name for p in path.iterdir() if p.name.lower() == part.lower()), part)
+        except FileNotFoundError:
+            pass
+        path /= part
+    return path / parts[-1]
+
+
 def install_companion(prefix, destination, binary):
     """Upgrade a known bridge file atomically in the private prefix."""
     from bridge_setup.component_io import atomic_file, read_file
@@ -46,7 +62,7 @@ def install_companion(prefix, destination, binary):
         raise ValueError('Never install a game companion as root')
     parts = destination.relative_to(prefix).parts
     if (len(parts) < 2 or parts[0] != 'drive_c' or '..' in parts
-            or parts[-1].lower() not in ('wowclassic.exe', 'wow.exe')):
+            or not parts[-1].lower().endswith('.exe') or parts[1].lower() == 'exitlag'):
         raise ValueError('Unexpected companion destination')
     replacement = read_file(binary, asset=True)
     packaged = image_digest(replacement)
@@ -80,14 +96,14 @@ class Companion:
         if os.geteuid() == 0:
             raise ValueError("Never run the Wine companion as root")
         candidates = [(source, windows) for source, windows in identities.items()
-                      if (native == source if native else "/_classic_era_/" in source)
-                      and windows.lower().endswith(("\\wowclassic.exe", "\\wow.exe"))]
+                      if (native == source if native else "/_classic_era_/" in source)]
         if len(candidates) != 1:
-            raise ValueError("This companion requires one exact WoW game identity")
+            raise ValueError("This companion requires one exact application identity")
         self.native, self.identity = candidates[0]
-        expected_port = 51903 if '/_forever_/' in self.native else 51902
-        if port != expected_port:
-            raise ValueError('Unexpected companion port for this game')
+        wow = next((WOW_PORTS[name] for folder, name in (('/_classic_era_/', 'era'), ('/_forever_/', 'forever'))
+                    if folder in self.native), None)
+        if port not in COMPANION_PORTS or (port != wow if wow else port in WOW_PORTS.values()):
+            raise ValueError('Unexpected companion port for this application')
         self.port = port
         if resolver is None:
             resolver = NativeIdentity(identities)
@@ -101,7 +117,7 @@ class Companion:
         self.resolver = resolver
         self.native_pid = native_pid
         if not self.native_pid:
-            raise ValueError("Open WoW first and reconnect after the routing session starts")
+            raise ValueError("Open the application first and reconnect after the routing session starts")
         self.state = state or Path.home() / "Library/Application Support/ExitLag Mac Bridge"
         self.binary = binary or Path(__file__).resolve().parent / "build/WowClassic.exe"
         self.prefix = self.state / "prefix"
@@ -127,10 +143,7 @@ class Companion:
             finally:
                 probe.close()
         binary = self.binary
-        parts = self.identity.replace("\\", "/").split("/")
-        if parts[0].lower() != "c:" or any(part in ("", ".", "..") for part in parts[1:]):
-            raise ValueError("Expected an explicit companion path on C:")
-        destination = self.prefix / "drive_c" / Path(*parts[1:])
+        destination = companion_path(self.prefix, self.identity)
         install_companion(self.prefix, destination, binary)
         sessions = self.state / "sessions"
         sessions.mkdir(mode=0o700, exist_ok=True)

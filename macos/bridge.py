@@ -2,7 +2,8 @@
 """Experimental macOS TCP data plane for the existing EXL1 v3 Wine shim.
 
 The default is a local test/diagnostic service, not a firewall installer.
-Production interception requires explicit PF rules and --pf. UDP is not routed.
+Production interception requires explicit PF rules and --pf. UDP datagrams are
+handled separately in udp_relay.py.
 """
 import argparse
 import ctypes
@@ -91,7 +92,7 @@ def load_identities(filename):
 
 
 class NativeIdentity:
-    """Resolve only exact allowlisted executables and their actual TCP ports."""
+    """Resolve only exact allowlisted executables and their actual sockets."""
     def __init__(self, identities):
         self.identities = identities
         self.lib = ctypes.CDLL("/usr/lib/libproc.dylib") if sys.platform == "darwin" else None
@@ -109,7 +110,8 @@ class NativeIdentity:
             return ""
         return os.path.realpath(os.fsdecode(buf.value))
 
-    def owner(self, local_endpoint):
+    def owner(self, local_endpoint, udp_remote=None):
+        """Find the app owning a TCP socket, or a UDP one when given its peer."""
         if not self.lib or not self.identities:
             return 0, ""
         count = self.lib.proc_listallpids(None, 0)
@@ -125,12 +127,20 @@ class NativeIdentity:
                 continue
             try:
                 listing = subprocess.run(
-                    ["/usr/sbin/lsof", "-nP", "-a", "-p", str(pid), "-iTCP", "-Fn"],
+                    ["/usr/sbin/lsof", "-nP", "-a", "-p", str(pid),
+                     "-iUDP" if udp_remote else "-iTCP", "-Fn"],
                     capture_output=True, text=True, timeout=1, check=False
                 ).stdout
             except (OSError, subprocess.TimeoutExpired):
                 continue
             for line in listing.splitlines():
+                if udp_remote and line.startswith("n"):
+                    # An unconnected UDP socket has no peer and may show "*".
+                    local, _, remote = line[1:].partition("->")
+                    if (local in (f"{wanted_ip}:{wanted_port}", f"*:{wanted_port}")
+                            and remote in ("", "%s:%s" % udp_remote)):
+                        return pid, identity
+                    continue
                 if not line.startswith("n") or "->" not in line:
                     continue
                 host, sep, port = line[1:].split("->", 1)[0].rpartition(":")
@@ -139,7 +149,7 @@ class NativeIdentity:
         return 0, ""
 
 
-def pf_original_destination(client, listener):
+def pf_original_destination(client, listener, protocol=socket.IPPROTO_TCP):
     """Apple XNU pfioc_natlook: four 16-byte addresses, four 4-byte xports,
     then four one-byte fields. This is the Darwin layout, not OpenBSD's.
     See apple-oss-distributions/xnu/bsd/net/pfvar.h.
@@ -152,7 +162,7 @@ def pf_original_destination(client, listener):
             query[16:20] = socket.inet_aton(listener[0])
             query[64:66] = struct.pack("!H", client[1])
             query[68:70] = struct.pack("!H", listener[1])
-            query[80:84] = bytes((socket.AF_INET, socket.IPPROTO_TCP, 0, direction))
+            query[80:84] = bytes((socket.AF_INET, protocol, 0, direction))
             try:
                 fcntl.ioctl(pf.fileno(), request_number, query, True)
             except OSError:

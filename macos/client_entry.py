@@ -27,8 +27,8 @@ def main():
     environment = os.environ.copy()
     for key in ('EXITLAG_MAC_UDP_TOKEN', 'EXITLAG_NFAPI_TRACE'):
         environment.pop(key, None)
-    # The separate one-shot diagnostic runs as this user. Its private
-    # credential is independent of the installed routing service.
+    # The launcher creates this token when UDP routing is wanted. It is
+    # independent of the root helper's TCP session token.
     trial = state / '.udp-trial'
     proof = trial / 'session.token'
     try:

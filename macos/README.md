@@ -1,6 +1,6 @@
 # ExitLag Bridge for macOS — experimental
 
-An unofficial compatibility bridge for the official ExitLag Windows client, using Wine and a native macOS TCP routing helper. It requires the official client and a valid ExitLag account. It is not affiliated with or supported by ExitLag.
+An unofficial compatibility bridge for the official ExitLag Windows client, using Wine and a native macOS routing helper. It requires the official client and a valid ExitLag account. It is not affiliated with or supported by ExitLag.
 
 Opening **ExitLag Bridge.app** opens the actual ExitLag dashboard. The bridge runs in the menu bar; its status window stays hidden until **Show routing status** is selected. The launcher has an original icon and does not redistribute vendor branding assets.
 
@@ -86,13 +86,14 @@ Live window testing used Wine 11.17 and ExitLag 5.23.3.
 |---|---|---|
 | World of Warcraft Classic Era | Verified | In-world TCP relay traffic and stable gameplay |
 | World of Warcraft Forever | Partial | 5.25.0 relayed a TCP connection through character selection and world entry. A second connection went directly over UDP in one session and over TCP outside the configured server ranges in another. |
-| Other games | Untested / not implemented | The current Mac adapter supports these two exact game identities |
+| Microsoft Remote Desktop | Not verified live | TCP, and experimental UDP. See [setup and status](../docs/macos-udp-rdp.md) |
+| Other applications | Untested | [Add them by port](../docs/macos-udp-rdp.md#use-another-port-or-application) |
 
 The maintainer played Classic Era and Forever on Apple Silicon before
 ExitLag 5.24.2. See the [version history](../docs/compatibility.md).
 
-The installed Mac routing service handles IPv4 TCP only. An experimental local
-UDP callback test does not enable game routing. Native process attribution uses
+The installed Mac routing service handles IPv4 TCP, and UDP for applications with
+UDP ports in [`apps.default.map`](apps.default.map). WoW UDP stays direct. Native process attribution uses
 exact executable paths. A game can have several connections even when only one
 appears in the ExitLag dashboard.
 
@@ -131,7 +132,7 @@ A `null` value means the measurement is unavailable or ambiguous. Older helpers
 lack per-game counters. Compare Home and World in WoW after each reconnect in
 the same zone. Socket counts alone cannot identify either latency reading.
 
-Build the [0.4.1 Mac package](../installers/README.md#macos) for ExitLag 5.25.0 on Apple Silicon. Validation was performed with macOS 27.2 and Wine 11.17 Staging. Other hardware, OS versions and long-duration sessions need testing. Full Mac reboot and sleep/wake recovery have not been exercised with the launcher.
+Build the [0.4.1 Mac package](../installers/README.md#macos) for ExitLag 5.25.0 on Apple Silicon or Intel. Game validation was performed with macOS 27.2 and Wine 11.17 Staging. Other hardware, OS versions and long-duration sessions need testing. Full Mac reboot and sleep/wake recovery have not been exercised with the launcher.
 
 ## Current installation scope
 
@@ -202,7 +203,17 @@ The app build creates a signed-local app and installer in `macos/app/dist`. It d
 
 ```sh
 cd macos
-python3 -m unittest -v test_bridge.py test_pf_plan.py test_session_control.py test_wine_socket.py test_recover.py test_auto_launcher.py test_client_app.py test_window_driver.py test_client_compat.py test_doctor.py test_forever_tcp.py test_vm_tunnel.py
+python3 -m unittest -v test_bridge.py test_pf_plan.py test_session_control.py test_wine_socket.py test_recover.py test_auto_launcher.py test_client_app.py test_window_driver.py test_client_compat.py test_doctor.py test_forever_tcp.py test_vm_tunnel.py test_apps.py test_udp_relay.py
+```
+
+Two more tests cover UDP outside Python. The first uses the real packet filter
+for one reserved address. The second runs the real shim and companion under Wine
+with a stand-in for the client:
+
+```sh
+sudo python3 -I macos/test_pf_udp.py
+python3 installers/setup.py prepare --state "$PWD/build/wine-test" --payloads installers/payloads
+python3 macos/test_wine_udp.py --state build/wine-test
 ```
 
 The local checks cover real loopback data transfer, the shim protocol, source-tuple preservation, authentication, private configuration checks, both game identities, companion restart handling, fallback, PF scope, recovery, the generated client app, and atomic window-driver upgrades. They do not replace live game testing.

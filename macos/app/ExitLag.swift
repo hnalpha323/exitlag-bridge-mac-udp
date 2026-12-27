@@ -2,7 +2,14 @@ import SwiftUI
 import Darwin
 import UniformTypeIdentifiers
 
+struct UDPStatus: Decodable, Sendable {
+    let state: String
+    let relayed_both_ways: Int?
+    let direct: Int?
+}
+
 struct Status: Decodable, Sendable {
+    let udp: UDPStatus?
     let stage: String
     let message: String
     let updated_at: Double
@@ -206,12 +213,25 @@ func readStatus() -> Status? {
         if status.stage == "companion_pending" || status.stage == "direct" { return status.message }
         if (status.relay_active ?? 0) > 0 {
             return (status.bytes_received ?? 0) > 0
-                ? "Routing WoW TCP traffic through ExitLag" : "Waiting for the game server to respond"
+                ? "Routing TCP traffic through ExitLag" : "Waiting for the server to respond"
         }
         switch status.stage {
-        case "ready": return status.games?.isEmpty == false ? status.message : "Ready for a supported game"
+        case "ready": return status.games?.isEmpty == false ? status.message : "Ready for a supported application"
         case "waiting_client": return "Connecting to the ExitLag client…"
         default: return status.message
+        }
+    }
+    var udpMessage: String? {
+        guard let udp = status?.udp else { return nil }
+        switch udp.state {
+        case "ready":
+            let relayed = udp.relayed_both_ways ?? 0, direct = udp.direct ?? 0
+            return relayed + direct == 0 ? "UDP: ready for a new connection"
+                : "UDP: \(relayed) relayed both ways · \(direct) direct"
+        case "waiting_client": return "UDP: waiting for the ExitLag client. Connections stay direct."
+        case "waiting_existing_session": return "UDP: close the session that is already open to route a new one."
+        case "off": return nil
+        default: return "UDP: unavailable. Connections stay direct."
         }
     }
     var ready: Bool {
@@ -267,14 +287,17 @@ func readStatus() -> Status? {
                     }
                     if launcher.settingUp { ProgressView().controlSize(.small) }
                 } else {
-                Text("Choose your game and apply its routes in the ExitLag dashboard, then launch the game.")
+                Text("Choose your application and apply its routes in the ExitLag dashboard, then connect.")
                     .fixedSize(horizontal: false, vertical: true)
-                Text("WoW Classic Era and Forever · IPv4 TCP only. UDP and IPv6 connections stay outside the bridge.")
+                Text("WoW Classic Era and Forever use IPv4 TCP. Remote Desktop uses IPv4 TCP and experimental UDP. IPv6 stays outside the bridge.")
                     .font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if let active = launcher.status?.relay_active, active > 0 {
                     Text("\(active) active TCP connection\(active == 1 ? "" : "s") · \((launcher.status?.bytes_received ?? 0) / 1024) KB received")
                         .font(.callout).monospacedDigit()
+                }
+                if let udp = launcher.udpMessage {
+                    Text(udp).font(.callout).monospacedDigit().fixedSize(horizontal: false, vertical: true)
                 }
                 if let extra = launcher.status?.extra_tcp_servers, (1...16).contains(extra) {
                     Text("\(extra) additional TCP server\(extra == 1 ? "" : "s") learned. Reconnect to the same server to try the new route.")

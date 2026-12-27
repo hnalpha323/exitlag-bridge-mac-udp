@@ -5,7 +5,61 @@ import socket
 import stat
 import struct
 import time
+from apps import COMPANION_PORTS
 from bridge import address_bytes, parse_address, receive_exact
+
+
+class DatagramSocket:
+    """A native socket on a UDP port that the Wine companion reserves.
+
+    The client identifies a flow by its Wine-owned socket. Wine binds that
+    socket to every address, so sending from it would reach the client's proxy
+    from 127.0.0.1 instead of the address the client was told. This one binds
+    the exact address and shares the port. More specific sockets receive first.
+    """
+    def __init__(self, channel, local, pid):
+        self.channel, self.local, self.pid = channel, local, pid
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            self.sock.bind(local)
+            self.sock.setblocking(False)
+            channel.settimeout(2)
+            self.keep()
+        except BaseException:
+            self.close()
+            raise
+
+    def fileno(self):
+        return self.sock.fileno()
+
+    def keep(self):
+        """The companion releases a port after five seconds without this."""
+        self.channel.sendall(b'U')
+        self.kept = time.monotonic()
+
+    def send(self, remote, payload):
+        if remote[0].split('.')[0] != '127' or not remote[1]:
+            raise ValueError('Expected a loopback destination')
+        self.sock.sendto(payload, remote)
+
+    def receive(self):
+        """Return the datagrams that have arrived from loopback."""
+        packets = []
+        while len(packets) < 64:
+            try:
+                payload, remote = self.sock.recvfrom(65535)
+            except BlockingIOError:
+                break
+            except ConnectionError:
+                continue                # An ICMP port error
+            if remote[0].split('.')[0] == '127':
+                packets.append((remote, payload))
+        return packets
+
+    def close(self):
+        self.sock.close()
+        self.channel.close()
 
 
 class WineSocketAdapter:
@@ -24,7 +78,7 @@ class WineSocketAdapter:
                 raise ValueError("Companion configuration must be private and owned by the game user")
             config = json.loads(source.read(4097))
         token = bytes.fromhex(config["token"])
-        if (expected_port not in (51902, 51903) or config.get("version") != 1 or config.get("port") != expected_port
+        if (expected_port not in COMPANION_PORTS or config.get("version") != 1 or config.get("port") != expected_port
                 or type(config.get("pid")) is not int or not 0 < config["pid"] < 2**32
                 or config.get("identity") not in identities or len(token) != 32):
             raise ValueError("Invalid companion configuration")
@@ -45,6 +99,10 @@ class WineSocketAdapter:
         except BaseException:
             channel.close()
             raise
+
+    def datagrams(self, source_ip):
+        channel, local = self.reserve(source_ip, udp=True)
+        return DatagramSocket(channel, local, self.pid)
 
     def connect(self, bridge, native_pid, identity, source_ip, original):
         if not native_pid or identity != self.identity:
@@ -78,12 +136,18 @@ class ReloadingWineSocketAdapter:
     def connect(self, bridge, native_pid, identity, source_ip, original):
         if not native_pid or identity not in self.identities:
             return socket.create_connection(original, timeout=5), False
+        return self._retry(identity, bridge.stop_event, lambda adapter: adapter.connect(
+            bridge, native_pid, identity, source_ip, original))
+
+    def datagrams(self, identity, source_ip, stop_event):
+        return self._retry(identity, stop_event, lambda adapter: adapter.datagrams(source_ip))
+
+    def _retry(self, identity, stop_event, use):
         path, port = self.path[identity] if isinstance(self.path, dict) else (self.path, 51902)
         deadline = time.monotonic() + self.wait
         while True:
             try:
-                adapter = WineSocketAdapter.load(path, self.uid, [identity], port)
-                return adapter.connect(bridge, native_pid, identity, source_ip, original)
+                return use(WineSocketAdapter.load(path, self.uid, [identity], port))
             except (OSError, ValueError, KeyError, TypeError, EOFError, struct.error):
-                if time.monotonic() >= deadline or bridge.stop_event.wait(.1):
+                if time.monotonic() >= deadline or stop_event.wait(.1):
                     raise OSError("The game socket companion is unavailable")

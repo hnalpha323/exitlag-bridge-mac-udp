@@ -7,7 +7,7 @@ Build the Mac package from source for this client version.
 | System | Get started |
 |---|---|
 | Arch Linux and Ubuntu x86_64 | [Download a Linux installer](../docs/linux.md#get-bridge-041) or [build both package formats](#build-the-linux-packages). |
-| Apple Silicon Mac | [Build and install the Mac package](#macos). |
+| Apple Silicon or Intel Mac | [Build and install the Mac package](#macos). |
 
 The bridge is GPL-3.0-only. Obtain the Windows installer from
 [ExitLag](https://www.exitlag.com/download). You need your own account and an
@@ -16,10 +16,12 @@ checks its SHA-256. It does not include the proprietary Windows client.
 
 ## macOS
 
-Use an Apple Silicon Mac with macOS 15 or later, Rosetta and an administrator
-account for installation. The routing helper recognizes WoW Classic Era and
-Forever in the standard `/Applications/World of Warcraft` installation.
-The current Mac adapter routes IPv4 TCP. Intel builds are unavailable.
+Use a Mac with macOS 15 or later and an administrator account for installation.
+Apple Silicon also needs Rosetta, because Wine is an x86_64 program. Intel Macs
+run it directly. The routing helper recognizes WoW Classic Era and Forever in the
+standard `/Applications/World of Warcraft` installation, and Microsoft's Remote
+Desktop client. It routes IPv4 TCP, and
+[UDP for Remote Desktop experimentally](../docs/macos-udp-rdp.md).
 
 ### Build the Mac installer
 
@@ -34,6 +36,18 @@ python3 installers/build_runtime.py payloads --output installers/payloads
 bash macos/app/build.sh
 ```
 
+The package matches the Mac you build on. To build for the other kind, set
+`EXITLAG_MAC_ARCH` to `x86_64` or `arm64` for the last command. If the path to
+your checkout contains a space, Wine cannot be built inside it. Choose a build
+folder for both commands:
+
+```sh
+export EXITLAG_BUILD_DIR="$HOME/exitlag-build"
+```
+
+After installing, `python3 macos/doctor.py` reports whether each program matches
+your CPU.
+
 The output directory is `macos/app/dist/`. Local packages are unsigned and
 unnotarized. The app uses an ad hoc signature. Keep system protections enabled.
 
@@ -42,8 +56,8 @@ unnotarized. The app uses an ad hoc signature. Keep system protections enabled.
 1. Quit the game and choose **Quit ExitLag Bridge** from the menu bar. Install
    **ExitLag Mac Setup.pkg** from the output directory. An upgrade updates
    the system helper and preserves your private Wine prefix and settings.
-2. Open **ExitLag Bridge** in Applications. Install Rosetta through Apple's
-   prompt if needed. The bridge supports one installation user.
+2. Open **ExitLag Bridge** in Applications. On Apple Silicon, install
+   Rosetta through Apple's prompt if needed. The bridge supports one installation user.
 3. On first run, open **Download from ExitLag**, download the Windows installer,
    then select it with **Choose installer…**. Review the terms in the wizard.
    Keep `C:\ExitLag` and uncheck **Launch ExitLag** before finishing.

@@ -6,14 +6,16 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import secrets
 import signal
 import stat
 import subprocess
 import sys
 import time
 import threading
+from apps import load_apps
 from auto_common import atomic_private, publish, read_private, runtime_for, write_control
-from bridge import NativeIdentity, load_identities
+from bridge import NativeIdentity, write_token
 from companion import Companion
 
 STATE = Path.home() / 'Library/Application Support/ExitLag Mac Bridge'
@@ -178,7 +180,22 @@ def reset_client_runtime(log):
     wait_for_client_runtime(log)
 
 
-def start_client(executable, log, *, alternate_renderer=False):
+def prepare_udp_token(enabled):
+    """The shim opens its UDP channel only if this exists when the client starts."""
+    folder = STATE / '.udp-trial'
+    token = folder / 'session.token'
+    if not enabled:
+        token.unlink(missing_ok=True)
+        return
+    folder.mkdir(mode=0o700, exist_ok=True)
+    info = folder.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        raise ValueError('Unexpected UDP session folder')
+    token.unlink(missing_ok=True)
+    write_token(token, secrets.token_bytes(32))
+
+
+def start_client(executable, log, *, alternate_renderer=False, udp=False):
     from client_app import prepare_client_app
     from bridge_setup.client_compat import install_client_compat
     from window_driver import install_window_driver
@@ -191,6 +208,11 @@ def start_client(executable, log, *, alternate_renderer=False):
     # Vulkan and switch only the Qt render loop. Older clients keep their
     # software OpenGL default for Dock restore.
     matched = profile in ('installed', 'current')
+    try:
+        # Only the 5.25.0 components contain the UDP channel.
+        prepare_udp_token(udp and matched)
+    except (OSError, ValueError) as error:
+        print('UDP routing skipped: ' + str(error), flush=True)
     try:
         result = install_window_driver(STATE, HERE / 'window-driver')
         if result == 'preserved':
@@ -222,11 +244,11 @@ def start_client(executable, log, *, alternate_renderer=False):
                             stdout=log, stderr=log, start_new_session=True)
 
 
-def close_companions(companions):
-    for native, companion in companions.items():
-        name = 'forever' if '/_forever_/' in native else 'era'
-        (STATE / f'auto-companion-{name}.json').unlink(missing_ok=True)
-        companion.close()
+def close_companions(companions, apps):
+    for app in apps:
+        if app.native in companions:
+            (STATE / app.config).unlink(missing_ok=True)
+            companions[app.native].close()
     companions.clear()
 
 
@@ -279,7 +301,7 @@ def routing_status(service, games, companions, received):
     if stage != 'ready':
         return stage, message
     if games.keys() - companions.keys():
-        return 'companion_pending', 'WoW companion unavailable. Retrying…'
+        return 'companion_pending', 'Application companion unavailable. Retrying…'
     flows = service.get('tcp_3724_by_pid')
     if isinstance(flows, dict):
         for pid in games.values():
@@ -287,10 +309,10 @@ def routing_status(service, games, companions, received):
             if isinstance(counts, dict) and type(counts.get('direct')) is int and counts['direct'] > 0:
                 return 'direct', 'A WoW TCP connection is direct. Check the route and reconnect.'
     if service.get('relay_active'):
-        message = ('WoW TCP traffic is flowing through ExitLag' if received
-                   else 'Waiting for the game server to respond through ExitLag')
+        message = ('TCP traffic is flowing through ExitLag' if received
+                   else 'Waiting for the server to respond through ExitLag')
     elif companions:
-        message = 'Ready · reconnect your character to route a new connection'
+        message = 'Ready · reconnect to route a new connection'
     return stage, message
 
 
@@ -319,7 +341,9 @@ def main():
         signal.signal(signum, stop)
     signal.signal(signal.SIGUSR1, request_restart)
     runtime = runtime_for(os.getuid())
-    identities = load_identities(HERE / 'games.auto.map')
+    apps = load_apps(HERE / 'games.auto.map', HERE / 'apps.default.map')
+    identities = {app.native: app.identity for app in apps}
+    udp = any(app.udp for app in apps)
     resolver = NativeIdentity(identities)
     companions, failures = {}, {}
     client = None
@@ -360,7 +384,7 @@ def main():
                     wait_for_client_runtime(log)
                     if STOPPING or not alive(args.parent):
                         break
-                    client = start_client(executable, log)
+                    client = start_client(executable, log, udp=udp)
                     startup.launched()
                     lease.enabled = True
                 try:
@@ -377,8 +401,8 @@ def main():
                     publish_status(dict(stage='starting', message='Retrying ExitLag startup', updated_at=time.time()))
                     print('ExitLag startup crash detected; retry %d/2' % startup.retries, flush=True)
                     reset_client_runtime(log)
-                    close_companions(companions)
-                    client = start_client(executable, log, alternate_renderer=startup.retries == 1)
+                    close_companions(companions, apps)
+                    client = start_client(executable, log, alternate_renderer=startup.retries == 1, udp=udp)
                     startup.launched()
                     continue
                 if action == 'failed':
@@ -399,12 +423,11 @@ def main():
                     if STOPPING or not alive(args.parent):
                         break
                     startup = ClientStartup(STATE)
-                    client = start_client(executable, log)
+                    client = start_client(executable, log, udp=udp)
                     startup.launched()
                     continue
-                for native in identities:
-                    name = 'forever' if '/_forever_/' in native else 'era'
-                    config_path = STATE / f'auto-companion-{name}.json'
+                for app in apps:
+                    native, config_path = app.native, STATE / app.config
                     old = companions.get(native)
                     if old and (found.get(native) != old.native_pid or old.child.poll() is not None):
                         config_path.unlink(missing_ok=True)
@@ -413,19 +436,20 @@ def main():
                     if native in found and native not in companions and time.monotonic() >= failures.get(native, 0):
                         candidate = None
                         try:
-                            candidate = Companion(identities, native=native, port=51903 if name == 'forever' else 51902)
+                            candidate = Companion(identities, native=native, port=app.port)
                             config = candidate.start()
                             atomic_private(config_path, json.loads(config.read_text()))
                             companions[native] = candidate
                         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
-                            print(name + ': ' + type(error).__name__ + ': ' + str(error), flush=True)
+                            print(app.name + ': ' + type(error).__name__ + ': ' + str(error), flush=True)
                             if candidate:
                                 candidate.close()
                             failures[native] = time.monotonic() + 4
                 games = {path: found[path] for path in identities if path in found}
                 stage, message = routing_status(service, games, companions, received)
             value = dict(stage=stage, message=message, updated_at=time.time(), client_pid=client_pid, games=[
-                'Forever' if '/_forever_/' in native else 'Classic Era' for native in companions],
+                app.label for app in apps if app.native in companions],
+                udp=(service or {}).get('udp'), app_tcp=(service or {}).get('app_tcp'),
                 routing=bool(service and service.get('routing')), relay_active=(service or {}).get('relay_active', 0),
                 restart_agent_pid=os.getpid() if restart_available else None,
                 extra_tcp_servers=(service or {}).get('extra_tcp_servers'),
@@ -434,7 +458,7 @@ def main():
             time.sleep(.5)
     finally:
         lease.close()
-        close_companions(companions)
+        close_companions(companions, apps)
         if client is not None:
             stop_clients(executable)
         log.close()

@@ -18,6 +18,7 @@ import auto_common as c
 import auto_agent as agent
 import auto_service as service
 import companion
+from apps import App, WOW_PORTS
 import test_bridge
 from test_wine_socket import AdapterServer
 from wine_socket import ReloadingWineSocketAdapter
@@ -325,7 +326,7 @@ class Lifecycle(unittest.TestCase):
                     mock.patch.object(sys, 'argv', ['auto_agent', '--parent', '9999']), \
                     mock.patch.object(agent, 'alive', return_value=True), \
                     mock.patch.object(agent.signal, 'signal'), \
-                    mock.patch.object(agent, 'load_identities', return_value={}), \
+                    mock.patch.object(agent, 'load_apps', return_value=[]), \
                     mock.patch.object(agent, 'NativeIdentity'), \
                     mock.patch.object(agent, 'native_pids', return_value={}), \
                     mock.patch.object(agent, 'legacy_active', return_value=False), \
@@ -344,9 +345,9 @@ class Lifecycle(unittest.TestCase):
                 recovery.attach_mock(reset, 'reset')
                 agent.main()
             self.assertEqual(recovery.mock_calls, [
-                mock.call.launch(executable, mock.ANY),
+                mock.call.launch(executable, mock.ANY, udp=False),
                 mock.call.reset(mock.ANY),
-                mock.call.launch(executable, mock.ANY, alternate_renderer=True),
+                mock.call.launch(executable, mock.ANY, alternate_renderer=True, udp=False),
             ])
             lease.assert_called_once_with(9999)
             lease.return_value.close.assert_called_once()
@@ -376,7 +377,7 @@ class Lifecycle(unittest.TestCase):
                     patches.enter_context(mock.patch.object(sys, 'argv', ['auto_agent', '--parent', '9999']))
                     patch(agent, 'alive', return_value=True)
                     patch(agent.signal, 'signal')
-                    patch(agent, 'load_identities', return_value={})
+                    patch(agent, 'load_apps', return_value=[])
                     patch(agent, 'NativeIdentity')
                     patch(agent, 'native_pids', return_value={})
                     patch(agent, 'legacy_active', return_value=False)
@@ -392,7 +393,7 @@ class Lifecycle(unittest.TestCase):
                     for name, method in [('stop', stop), ('wait', wait), ('launch', launch)]:
                         lifecycle.attach_mock(method, name)
                     agent.main()
-                cycle = [mock.call.stop(exe), mock.call.wait(mock.ANY), mock.call.launch(exe, mock.ANY)]
+                cycle = [mock.call.stop(exe), mock.call.wait(mock.ANY), mock.call.launch(exe, mock.ANY, udp=False)]
                 self.assertEqual(lifecycle.mock_calls, cycle * (1 if new_route else 2) + [mock.call.stop(exe)])
 
     def test_confirmed_startup_crashes_retry_with_a_limit(self):
@@ -552,13 +553,92 @@ class Lifecycle(unittest.TestCase):
 
     def test_both_game_configurations_are_kept_separate(self):
         identities = {'/games/_classic_era_/Game': r'C:\Game\WowClassic.exe', '/games/_forever_/Game': r'C:\Game\Wow.exe'}
-        with tempfile.TemporaryDirectory() as folder, mock.patch.object(service, 'RUNTIME', Path(folder)), mock.patch.object(service, 'load_identities', return_value=identities), mock.patch.object(service, 'Bridge') as bridge, mock.patch.object(service, 'write_token'), mock.patch.object(service.os, 'chown'):
+        apps = [App(name, native, identity, WOW_PORTS[name])
+                for name, (native, identity) in zip(('era', 'forever'), identities.items())]
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(service, 'RUNTIME', Path(folder)), mock.patch.object(service, 'load_apps', return_value=apps), mock.patch.object(service, 'Bridge') as bridge, mock.patch.object(service, 'write_token'), mock.patch.object(service.os, 'chown'):
             session = service.Session()
             session.start()
             adapter = bridge.call_args.kwargs['socket_adapter']
             self.assertEqual(adapter.path[identities['/games/_classic_era_/Game']][1], 51902)
             self.assertEqual(adapter.path[identities['/games/_forever_/Game']][1], 51903)
             self.assertNotEqual(*[str(path[0]) for path in adapter.path.values()])
+
+class DatagramRouting(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        for target, name, value in ((service, 'RUNTIME', self.folder), (agent, 'STATE', self.folder)):
+            patch = mock.patch.object(target, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.command = self.patch('command', return_value=mock.Mock(stdout='Status: Enabled', stderr=''))
+        self.patch('extra_game_servers', return_value=set())
+        self.patch('release_lease')
+        self.scan = service.udp_in_use
+        self.busy = self.patch('udp_in_use', return_value=False)
+        self.session = service.Session()
+        self.session.bridge = mock.Mock()
+        self.session.apps = [App('app51906', '/bin/rdp', r'C:\rdp.exe', 51906, (3389,), (3389, 3391))]
+        self.session.udp = mock.Mock()
+        self.session.udp.endpoints.return_value = {('192.0.2.2', '198.51.100.7')}
+        self.session.udp.channel.connected = False
+
+    def patch(self, name, **kwargs):
+        patch = mock.patch.object(service, name, **kwargs)
+        self.addCleanup(patch.stop)
+        return patch.start()
+
+    def test_udp_is_captured_only_while_the_client_can_answer(self):
+        self.session.enable()
+        self.assertIn('proto tcp from any to ! <exitlag_local> port 3389', self.session.rules.read_text())
+        self.assertNotIn('proto udp', self.session.rules.read_text())
+        self.assertEqual(self.session.udp_state, 'waiting_client')
+        self.session.udp.channel.connected = True
+        self.session.enable()
+        self.assertEqual(self.session.rules.read_text().count('rdr pass on lo0 inet proto udp'), 2)
+        self.assertEqual(self.session.udp_state, 'ready')
+        self.session.udp.channel.connected = False
+        self.session.enable()
+        self.assertNotIn('proto udp', self.session.rules.read_text())
+
+    def test_open_session_is_not_captured_halfway(self):
+        self.session.udp.channel.connected = self.busy.return_value = True
+        self.session.enable()
+        self.assertEqual(self.session.udp_state, 'waiting_existing_session')
+        self.assertNotIn('proto udp', self.session.rules.read_text())
+        self.busy.return_value, self.session.udp_retry = False, 0
+        self.session.enable()
+        self.busy.return_value = True       # Captured sessions must not disable capture.
+        self.session.enable()
+        self.assertIn('proto udp', self.session.rules.read_text())
+
+    def test_closing_removes_redirected_states(self):
+        self.session.udp.channel.connected = True
+        self.session.enable()
+        relay = self.session.udp
+        self.session.close()
+        relay.close.assert_called_once()
+        self.command.assert_called_with('/sbin/pfctl', '-k', '192.0.2.2', '-k', '198.51.100.7')
+
+    def test_existing_session_scan_ignores_local_ports_and_other_peers(self):
+        for listing, expected in (('p1\nn192.0.2.2:50000->198.51.100.7:3389\n', True),
+                                  ('p1\nn192.0.2.2:3389->198.51.100.7:53\n', False), ('p1\nn*:3389\n', False)):
+            with mock.patch.object(service.subprocess, 'run', return_value=mock.Mock(stdout=listing)):
+                self.assertIs(self.scan(501, (3389, 3391)), expected)
+
+    def test_client_token_is_private_and_removed_when_udp_is_off(self):
+        agent.prepare_udp_token(True)
+        token = self.folder / '.udp-trial/session.token'
+        first = c.read_user_file(token, os.getuid(), 64)
+        agent.prepare_udp_token(True)
+        self.assertNotEqual(first, c.read_user_file(token, os.getuid(), 64))
+        token.chmod(0o644)
+        with self.assertRaises(ValueError):
+            c.read_user_file(token, os.getuid(), 64)
+        agent.prepare_udp_token(False)
+        self.assertFalse(token.exists())
+
 
 class ReloadingFlows(unittest.TestCase):
     setUp = test_bridge.BridgeTests.setUp

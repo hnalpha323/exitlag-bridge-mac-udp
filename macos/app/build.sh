@@ -2,6 +2,13 @@
 set -euo pipefail
 here="$(cd -- "$(dirname -- "$0")" && pwd)"
 source="$here/.."
+# Each package holds one architecture. Set EXITLAG_MAC_ARCH to build for the
+# other kind of Mac. Wine and the Windows components are x86_64 on both.
+arch="${EXITLAG_MAC_ARCH:-$(uname -m)}"
+case "$arch" in
+  x86_64|arm64) ;;
+  *) echo 'EXITLAG_MAC_ARCH must be x86_64 or arm64.' >&2; exit 2 ;;
+esac
 for component in nfapi.dll nfextlag.sys iphlpapi.dll powrprof.dll; do
   if [[ ! -s "$source/../installers/payloads/client-5.25.0/$component" ]]; then
     echo 'Rebuild the Mac payloads with installers/build_runtime.py before packaging.' >&2
@@ -32,14 +39,14 @@ root="$payload/Library/PrivilegedHelperTools/local.cheaux.ExitLagRouting"
 # Never package files left over from an earlier build.
 rm -rf "$here/build" "$here/package"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/bridge/build" "$payload/Applications" "$root" "$payload/Library/LaunchDaemons" "$here/package/scripts"
-python3 "$source/../installers/build_runtime.py" python --arch "$(uname -m)" --output "$root/python"
+python3 "$source/../installers/build_runtime.py" python --arch "$arch" --output "$root/python"
 python3 "$source/build-window-driver.py" --output "$app/Contents/Resources/bridge/window-driver"
-/usr/bin/xcrun swiftc -target "$(uname -m)-apple-macos15.0" -O -parse-as-library "$here/ExitLag.swift" -o "$app/Contents/MacOS/ExitLag"
-/usr/bin/xcrun swiftc -target "$(uname -m)-apple-macos15.0" -O "$here/client-icon.swift" -o "$app/Contents/Resources/bridge/set-client-icon"
+/usr/bin/xcrun swiftc -target "$arch-apple-macos15.0" -O -parse-as-library "$here/ExitLag.swift" -o "$app/Contents/MacOS/ExitLag"
+/usr/bin/xcrun swiftc -target "$arch-apple-macos15.0" -O "$here/client-icon.swift" -o "$app/Contents/Resources/bridge/set-client-icon"
 /usr/bin/codesign --force --sign - "$app/Contents/Resources/bridge/set-client-icon"
 plugin="$app/Contents/Resources/bridge/ExitLagIcon.docktileplugin"
 mkdir -p "$plugin/Contents/MacOS"
-/usr/bin/xcrun clang -arch "$(uname -m)" -mmacosx-version-min=15.0 -fobjc-arc -bundle -framework AppKit "$here/client-dock.m" -o "$plugin/Contents/MacOS/ExitLagDockTile"
+/usr/bin/xcrun clang -arch "$arch" -mmacosx-version-min=15.0 -fobjc-arc -bundle -framework AppKit "$here/client-dock.m" -o "$plugin/Contents/MacOS/ExitLagDockTile"
 cat > "$plugin/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -54,7 +61,7 @@ PLIST
 /usr/bin/codesign --force --sign - "$plugin"
 /usr/bin/xcrun swift "$here/make-icon.swift" "$here/build/BridgeIcon.iconset"
 /usr/bin/iconutil -c icns "$here/build/BridgeIcon.iconset" -o "$app/Contents/Resources/BridgeIcon.icns"
-for file in entry.py setup_worker.py auto_agent.py auto_common.py bridge.py wine_socket.py companion.py client_app.py client_entry.py client_icon.py window_driver.py forever_tcp.py games.auto.map; do
+for file in entry.py setup_worker.py auto_agent.py auto_common.py apps.py bridge.py wine_socket.py companion.py client_app.py client_entry.py client_icon.py window_driver.py forever_tcp.py games.auto.map apps.default.map; do
   /bin/cp "$source/$file" "$app/Contents/Resources/bridge/$file"
 done
 /bin/cp "$source/../installers/payloads/WowClassic.exe" "$app/Contents/Resources/bridge/build/WowClassic.exe"
@@ -88,7 +95,7 @@ PLIST
 /bin/chmod -R a+rX,go-w "$app"
 /usr/bin/codesign --force --sign - "$app"
 /usr/bin/ditto "$app" "$payload/Applications/ExitLag Bridge.app"
-for file in entry.py auto_service.py auto_common.py bridge.py wine_socket.py pf_plan.py wow_sockets.py games.auto.map; do
+for file in entry.py auto_service.py auto_common.py apps.py bridge.py wine_socket.py pf_plan.py wow_sockets.py udp_relay.py games.auto.map apps.default.map; do
   /bin/cp "$source/$file" "$root/$file"
   /bin/chmod 644 "$root/$file"
 done
@@ -111,6 +118,9 @@ cat > "$here/package/scripts/preinstall" <<'PRE'
 #!/bin/bash
 set -euo pipefail
 if [ "${3:-/}" != / ]; then echo 'Install on the startup volume.' >&2; exit 1; fi
+if [ PACKAGE_ARCH = arm64 ] && [ "$(/usr/sbin/sysctl -in hw.optional.arm64)" != 1 ]; then
+  echo 'This package is for Apple Silicon. Build one with EXITLAG_MAC_ARCH=x86_64 for this Mac.' >&2; exit 1
+fi
 if /usr/bin/pgrep -f '^/Applications/ExitLag Bridge.app/Contents/MacOS/ExitLag' >/dev/null; then
   echo 'Quit ExitLag Bridge before updating; this preserves active game connections.' >&2; exit 1
 fi
@@ -155,12 +165,15 @@ if [ -d /Applications/ExitLag.app ]; then
   if [ "$old_id" = local.cheaux.ExitLagMac ]; then /bin/rm -rf /Applications/ExitLag.app; fi
 fi
 POST
+/usr/bin/sed -i '' "s/PACKAGE_ARCH/$arch/" "$here/package/scripts/preinstall"
 /bin/chmod 755 "$here/package/scripts/preinstall" "$here/package/scripts/postinstall"
 if [ -n "$app_identity" ]; then
   python3 "$here/sign_payload.py" "$payload" --identity "$app_identity"
 fi
 /usr/bin/pkgbuild --analyze --root "$payload" "$here/package/components.plist"
-/usr/libexec/PlistBuddy -c 'Add :0:BundleIsRelocatable bool false' "$here/package/components.plist"
+# Some macOS versions already write this key, and Add fails when it exists.
+/usr/libexec/PlistBuddy -c 'Set :0:BundleIsRelocatable false' "$here/package/components.plist" 2>/dev/null ||
+  /usr/libexec/PlistBuddy -c 'Add :0:BundleIsRelocatable bool false' "$here/package/components.plist"
 /usr/libexec/PlistBuddy -c 'Set :0:BundleIsVersionChecked false' "$here/package/components.plist"
 build_package --root "$payload" --component-plist "$here/package/components.plist" --scripts "$here/package/scripts" --identifier local.cheaux.ExitLagMac.Setup --version 0.4.1 --install-location / "$out/ExitLag Mac Setup.pkg"
 /usr/bin/ditto "$payload/Applications/ExitLag Bridge.app" "$out/ExitLag Bridge.app"
@@ -191,6 +204,18 @@ echo 'ExitLag Bridge was removed. Your account data and private Wine environment
 UNINSTALL
 chmod 755 "$here/package/uninstall/preinstall"
 build_package --nopayload --scripts "$here/package/uninstall" --identifier local.cheaux.ExitLagMac.Uninstall --version 0.4.1 "$out/ExitLag Bridge Uninstall.pkg"
+
+# Fail here instead of on the user's Mac.
+for binary in "$app/Contents/MacOS/ExitLag" "$app/Contents/Resources/bridge/set-client-icon" \
+              "$plugin/Contents/MacOS/ExitLagDockTile" "$root/python/bin/python3"; do
+  if [ "$(/usr/bin/lipo -archs "$binary")" != "$arch" ]; then
+    echo "Expected an $arch program: $binary" >&2; exit 1
+  fi
+done
+if [ "$(/usr/bin/lipo -archs "$app/Contents/Resources/bridge/window-driver/winemac.so")" != x86_64 ]; then
+  echo 'The Wine window driver must be x86_64, like the pinned Wine runtime.' >&2; exit 1
+fi
+echo "Built the $arch package in $out"
 
 if [ -n "$notary_profile" ]; then
   python3 "$here/notarize.py" --profile "$notary_profile" "$out/ExitLag Mac Setup.pkg" "$out/ExitLag Bridge Uninstall.pkg"

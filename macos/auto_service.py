@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""WoW TCP launchd service. No user commands, paths or executable code accepted."""
+"""Routing launchd service. No user commands, paths or executable code accepted."""
 import argparse
 import ipaddress
 import os
@@ -8,12 +8,15 @@ from pathlib import Path
 import re
 import secrets
 import signal
+import socket
 import stat
 import subprocess
 import time
-from auto_common import publish, read_private, runtime_for, valid_request
-from bridge import Bridge, load_identities, write_token
+from apps import load_apps
+from auto_common import publish, read_private, read_user_file, runtime_for, valid_request
+from bridge import Bridge, pf_original_destination, write_token
 from pf_plan import make_rules
+from udp_relay import PROXY_PORT as UDP_PROXY_PORT, UdpRelay
 from wine_socket import ReloadingWineSocketAdapter
 from wow_sockets import TARGETS, outside_ranges, public_peer, recent_servers
 
@@ -96,6 +99,41 @@ def game_tcp_metrics(snapshot):
     return games
 
 
+def app_tcp_metrics(snapshot, apps):
+    """Relay counts for port-routed applications, without their addresses."""
+    ports = {port for app in apps for port in app.tcp}
+    flows = [f for f in snapshot.get('flows', ()) if f.get('active') and f.get('pid') and 'relay' in f
+             and int(f.get('original', ':0').rsplit(':', 1)[1]) in ports]
+    relays = [f for f in flows if f['relay']]
+    return dict(relayed=len(relays), direct=len(flows) - len(relays),
+                relayed_both_ways=sum(bool(f['bytes_sent'] and f['bytes_received']) for f in relays))
+
+
+def udp_metrics(relay, state):
+    if relay is None:
+        return dict(state=state)
+    snapshot = relay.snapshot()
+    totals = {key: sum(f[key] for f in snapshot['flows'])
+              for key in ('sent_direct', 'received_direct', 'sent_relay', 'received_relay')}
+    return dict(state=state, client_connected=snapshot['client_connected'],
+                relayed=snapshot['relayed'], relayed_both_ways=snapshot['relayed_both_ways'],
+                direct=snapshot['direct'], counters=snapshot['counters'], **totals)
+
+
+def udp_in_use(uid, ports):
+    """Is one of this user's programs already talking to a routed UDP port?
+
+    PF has no record of a socket opened before its rules. Redirecting it would
+    change its source port halfway through a session and break it.
+    """
+    query = subprocess.run(['/usr/sbin/lsof', '-nP', '-a', '-u', str(uid),
+                            '-i4UDP:' + ','.join(map(str, ports)), '-Fn'],
+                           capture_output=True, text=True, timeout=3)
+    peers = (line.rpartition('->')[2].rpartition(':')[2] for line in query.stdout.splitlines()
+             if line.startswith('n') and '->' in line)
+    return any(port.isdecimal() and int(port) in ports for port in peers)
+
+
 def extra_game_servers(resolver, uid):
     """Only learn public IPv4 TCP/3724 peers from the game user's live WoW processes."""
     listing = subprocess.check_output(['/bin/ps', '-U', str(uid), '-o', 'pid='],
@@ -164,13 +202,17 @@ class Session:
         self.rules = RUNTIME / 'anchor.conf'
         self.servers = GameServers()
         self.installed_targets = None
+        self.apps = []
+        self.udp = None
+        self.udp_state = 'off'
+        self.udp_installed = False
+        self.udp_retry = 0
 
     def start(self):
-        identities = load_identities(HERE / 'games.auto.map')
+        self.apps = load_apps(HERE / 'games.auto.map', HERE / 'apps.default.map')
+        identities = {app.native: app.identity for app in self.apps}
         state = USER_HOME / 'Library/Application Support/ExitLag Mac Bridge'
-        configurations = {identity: (state / ('auto-companion-forever.json' if '/_forever_/' in native else 'auto-companion-era.json'),
-                                     51903 if '/_forever_/' in native else 51902)
-                          for native, identity in identities.items()}
+        configurations = {app.identity: (state / app.config, app.port) for app in self.apps}
         adapter = ReloadingWineSocketAdapter(configurations, UID, identities.values())
         token = secrets.token_bytes(32)
         try:
@@ -178,12 +220,74 @@ class Session:
             write_token(self.token, token)
             os.chown(self.token, UID, -1)
             self.bridge.start()
+            if self.ports('udp'):
+                self.start_udp(state, adapter)
         except BaseException:
             self.close()
             raise
 
+    def ports(self, protocol):
+        return tuple(sorted({port for app in self.apps for port in getattr(app, protocol)}))
+
+    def start_udp(self, state, adapter):
+        def token():
+            # The launcher creates this for the client it starts.
+            value = bytes.fromhex(read_user_file(state / '.udp-trial/session.token', UID, 64))
+            if len(value) != 32:
+                raise ValueError('Invalid UDP session token')
+            return value
+
+        def original(source, listener):
+            return pf_original_destination(source, listener, socket.IPPROTO_UDP)
+
+        apps = {app.identity: app for app in self.apps}
+
+        def owner(source, destination):
+            pid, identity = self.bridge.identities.owner(source, destination)
+            # Another mapped app may use a port that only one app routes.
+            return (pid, identity) if identity and destination[1] in apps[identity].udp else (0, '')
+        try:
+            self.udp = UdpRelay(
+                owner=owner, read_token=token, original=original,
+                reserve=lambda identity, ip: adapter.datagrams(identity, ip, self.bridge.stop_event))
+            self.udp.start()
+            self.udp_state = 'waiting_client'
+        except (OSError, ValueError) as error:
+            # TCP routing does not depend on UDP.
+            print('UDP routing is unavailable: ' + type(error).__name__, flush=True)
+            self.udp, self.udp_state = None, 'unavailable'
+
+    def udp_wanted(self):
+        """Capture UDP only while the client can answer for it."""
+        if self.udp is None:
+            return False
+        if not self.udp.channel.connected:
+            self.udp_state = 'waiting_client'
+            return False
+        if not self.udp_installed:
+            now = time.monotonic()
+            if now < self.udp_retry:
+                return False
+            try:
+                busy = udp_in_use(UID, self.ports('udp'))
+            except (OSError, subprocess.SubprocessError):
+                busy = True
+            if busy:
+                self.udp_retry = now + 5
+                self.udp_state = 'waiting_existing_session'
+                return False
+        self.udp_state = 'ready'
+        return True
+
     def enable(self, attributed=0):
         now = time.monotonic()
+        udp = self.udp_wanted()
+        if self.active and udp != self.udp_installed:
+            try:
+                self.load_targets(self.installed_targets, udp)
+            except (OSError, ValueError, subprocess.SubprocessError):
+                self.udp_state = 'error'
+                self.udp_retry = now + 30
         if self.active and not self.servers.due(now, attributed):
             return
         targets = self.servers.targets(self.bridge.identities, UID, now)
@@ -210,24 +314,41 @@ class Session:
                 os.fsync(out.fileno())
         # Set first so even a partial pfctl failure invokes cleanup.
         self.active = True
-        self.load_targets(targets)
+        self.load_targets(targets, udp)
 
-    def load_targets(self, targets):
-        self.rules.write_text(make_rules(UID, 51901, targets))
+    def load_targets(self, targets, udp=None):
+        udp = self.udp_installed if udp is None else udp
+        self.rules.write_text(make_rules(
+            UID, 51901, targets, tcp_ports=self.ports('tcp'),
+            udp_ports=self.ports('udp') if udp else (), udp_proxy_port=UDP_PROXY_PORT))
         self.rules.chmod(0o600)
         command('/sbin/pfctl', '-a', ANCHOR, '-f', str(self.rules))
         self.installed_targets = targets
+        self.udp_installed = udp
 
     def disable(self):
         if self.active:
             command('/sbin/pfctl', '-a', ANCHOR, '-F', 'all')
             self.active = False
             self.installed_targets = None
+            self.udp_installed = False
         release_lease()
 
     def close(self):
         self.disable()
         self.servers = GameServers()
+        if self.udp:
+            # A UDP state outlives its rule and would keep sending datagrams
+            # to a closed port. Remove it so the application goes direct.
+            redirected = self.udp.endpoints()
+            self.udp.close()
+            self.udp = None
+            for source, destination in redirected:
+                try:
+                    command('/sbin/pfctl', '-k', source, '-k', destination)
+                except (OSError, subprocess.SubprocessError):
+                    pass
+        self.udp_state = 'off'
         if self.bridge:
             self.bridge.close()
             self.bridge = None
@@ -290,7 +411,7 @@ def main():
                         snapshot = session.bridge.snapshot()
                         if snapshot['shim_connected']:
                             session.enable(snapshot['attributed'])
-                            stage, message = 'ready', 'Ready for WoW Classic Era or Forever'
+                            stage, message = 'ready', 'Ready for a supported application'
                         else:
                             session.disable()
                             stage, message = 'waiting_client', 'Waiting for the ExitLag dashboard'
@@ -307,6 +428,8 @@ def main():
                          routing=session.active, requested=requested, updated_at=time.time(),
                          extra_tcp_servers=max(0, len(session.installed_targets or ()) - len(TARGETS)),
                          tcp_3724_by_pid=game_tcp_metrics(snapshot),
+                         app_tcp=app_tcp_metrics(snapshot, session.apps),
+                         udp=udp_metrics(session.udp, session.udp_state),
                          **active_relay_metrics(snapshot),
                          bytes_sent=snapshot.get('relay_bytes_sent', 0), bytes_received=snapshot.get('relay_bytes_received', 0),
                          errors=snapshot.get('errors', 0), adapter_errors=snapshot.get('adapter_errors', 0),

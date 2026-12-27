@@ -1,6 +1,6 @@
 {
   "wine-macos": {
-    "url": "https://github.com/Gcenx/macOS_Wine_builds/releases/download/11.17/wine-staging-11.17-osx64.tar.xz",
+    "url": "https://github.com/Gcenx/macOS_Wine_builds/releases/download/11.17/wine-staging-11.17-macos-x64.tar.xz",
     "sha256": "aff31fb4ce1a2d769d7c4525664331cad70a8c3a92b587a374f82517532069e2",
     "size": 193354896,
     "source": "https://github.com/Gcenx/macOS_Wine_builds/tree/11.17"

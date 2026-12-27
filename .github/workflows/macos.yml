@@ -1,0 +1,44 @@
+name: macOS routing
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main]
+    paths: ['macos/**', 'installers/**', 'shim/**', 'tests/udp-client-probe.cpp', '.github/workflows/macos.yml']
+permissions:
+  contents: read
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  unit:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check routing, matching and setup logic
+        working-directory: macos
+        run: >-
+          python3 -m unittest test_apps test_udp_relay test_bridge test_pf_plan test_session_control
+          test_wine_socket test_recover test_auto_launcher test_client_app test_window_driver
+          test_client_compat test_doctor test_forever_tcp test_vm_tunnel
+      - name: Intercept UDP with the real packet filter
+        run: sudo python3 -I macos/test_pf_udp.py
+  package:
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build the Windows components and the Intel package
+        run: |
+          uname -m
+          python3 installers/build_runtime.py payloads --output installers/payloads
+          bash macos/app/build.sh
+      - name: Relay UDP through the real shim under Wine, without Rosetta
+        run: |
+          python3 installers/setup.py prepare --state "$PWD/build/wine-test" --payloads installers/payloads
+          python3 macos/test_wine_udp.py --state build/wine-test

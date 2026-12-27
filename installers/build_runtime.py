@@ -16,7 +16,9 @@ from bridge_setup.core import CATALOG, VERSION
 from bridge_setup.util import digest, download, extract, private_json
 
 REPO = Path(__file__).resolve().parents[1]
-BUILD = REPO / 'build/installer'
+# Autoconf cannot build in a folder with spaces in its path. Set this to use one
+# elsewhere, for example when the checkout is inside Application Support.
+BUILD = Path(os.environ.get('EXITLAG_BUILD_DIR') or REPO / 'build/installer').resolve()
 CACHE = BUILD / 'downloads'
 
 
@@ -109,7 +111,7 @@ def build_wine_modules(zig, output, client_profile=None):
         env['PATH'] = str(installed / 'bin') + os.pathsep + env['PATH']
     build = BUILD / 'wine-build'
     build.mkdir(exist_ok=True)
-    mapping = '-ffile-prefix-map=' + str(REPO.resolve()) + '=/build/exitlag-bridge'
+    mapping = '-ffile-prefix-map=' + str(BUILD) + '=/build/exitlag-bridge/build/installer'
     configuration = build / '.bridge-compiler-v4'
     if not configuration.exists():
         # A compiler change requires fresh import libraries and PE objects.
@@ -151,6 +153,8 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--arch', choices=('arm64', 'x86_64'), default='arm64' if platform.machine() in ('arm64', 'aarch64') else 'x86_64')
     args = parser.parse_args()
+    if args.action == 'payloads' and any(c.isspace() for c in str(BUILD)):
+        parser.error('Wine cannot be built in a path with spaces. Set EXITLAG_BUILD_DIR to a folder without them.')
     BUILD.mkdir(mode=0o700, parents=True, exist_ok=True)
     if args.action == 'python':
         key = 'python-macos-' + args.arch
