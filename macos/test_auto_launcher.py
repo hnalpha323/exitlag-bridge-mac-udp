@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import secrets
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
@@ -496,6 +497,15 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual(run.call_args.args[0], [str(agent.STATE / 'runtime/bin/wineserver'), '-w'])
         self.assertEqual(run.call_args.kwargs['env']['WINEPREFIX'], str(agent.STATE / 'prefix'))
         self.assertTrue(run.call_args.kwargs['check'])
+
+    def test_leftover_setup_programs_are_closed_only_after_waiting(self):
+        for stuck in (False, True):
+            wait = subprocess.TimeoutExpired('wineserver', 15) if stuck else None
+            with self.subTest(stuck=stuck), \
+                    mock.patch.object(agent, 'wait_for_client_runtime', side_effect=wait), \
+                    mock.patch.object(agent, 'reset_client_runtime') as reset:
+                agent.finish_previous_session(None)
+                self.assertEqual(reset.call_count, int(stuck))
 
     def test_reset_waits_for_the_dedicated_wineserver(self):
         with mock.patch.object(agent.subprocess, 'run') as run:

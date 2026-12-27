@@ -207,6 +207,18 @@ def prepare_udp_token(enabled):
     write_token(token, secrets.token_bytes(32))
 
 
+def finish_previous_session(log):
+    """Setup can leave ExitLag's restart prompt open, which never exits by itself.
+
+    Nothing from an earlier session is needed once its client has stopped.
+    """
+    try:
+        wait_for_client_runtime(log)
+    except subprocess.TimeoutExpired:
+        print('Programs from an earlier Wine session are still open. Closing them', flush=True)
+        reset_client_runtime(log)
+
+
 def start_client(executable, log, *, alternate_renderer=False, udp=False):
     from client_app import prepare_client_app
     from bridge_setup.client_compat import install_client_compat
@@ -393,7 +405,7 @@ def main():
                     # The previous command launcher used another token path.
                     # Restart only this prefix's exact official client once.
                     stop_clients(executable)
-                    wait_for_client_runtime(log)
+                    finish_previous_session(log)
                     if STOPPING or not alive(args.parent):
                         break
                     client = start_client(executable, log, udp=udp)
