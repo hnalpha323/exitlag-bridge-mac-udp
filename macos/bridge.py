@@ -154,6 +154,9 @@ def pf_original_destination(client, listener, protocol=socket.IPPROTO_TCP):
     then four one-byte fields. This is the Darwin layout, not OpenBSD's.
     See apple-oss-distributions/xnu/bsd/net/pfvar.h.
     """
+    # PF keeps UDP states by filtering mode. Its default for a rule is
+    # PF_EXTFILTER_APD, which is 1. TCP does not use this field.
+    variant = 1 if protocol == socket.IPPROTO_UDP else 0
     request_number = 0xC0000000 | (84 << 16) | (ord("D") << 8) | 23
     with open("/dev/pf", "r+b", buffering=0) as pf:
         for direction in (1, 2):
@@ -162,7 +165,7 @@ def pf_original_destination(client, listener, protocol=socket.IPPROTO_TCP):
             query[16:20] = socket.inet_aton(listener[0])
             query[64:66] = struct.pack("!H", client[1])
             query[68:70] = struct.pack("!H", listener[1])
-            query[80:84] = bytes((socket.AF_INET, protocol, 0, direction))
+            query[80:84] = bytes((socket.AF_INET, protocol, variant, direction))
             try:
                 fcntl.ioctl(pf.fileno(), request_number, query, True)
             except OSError:
