@@ -191,7 +191,7 @@ class ClientCompatibility(unittest.TestCase):
         self.assertTrue(path.exists())
 
     def test_intel_uses_opengl_and_falls_back_to_vulkan(self):
-        for intel, expected in ((True, ([], ['--vulkan-threaded'])),
+        for intel, expected in ((True, (['--opengl'], ['--vulkan-threaded'])),
                                 (False, (['--vulkan-threaded'], ['--vulkan']))):
             with self.subTest(intel=intel), mock.patch.object(auto_agent, 'intel_mac', return_value=intel):
                 self.assertEqual((auto_agent.renderer(True, False), auto_agent.renderer(True, True)), expected)

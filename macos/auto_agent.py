@@ -229,10 +229,11 @@ def renderer(matched, alternate):
     """Launch flags for the dashboard. No flag selects OpenGL.
 
     On Apple Silicon, OpenGL crashed the 5.25.0 client during startup. On an
-    Intel Mac it starts normally, while Vulkan makes the window flash white.
+    Intel Mac, Vulkan made the window flash white and hardware OpenGL left it
+    blank, so --opengl selects the software renderer with a single thread.
     """
     if matched and intel_mac():
-        return ['--vulkan-threaded'] if alternate else []
+        return ['--vulkan-threaded'] if alternate else ['--opengl']
     if alternate:
         return ['--vulkan']
     return ['--vulkan-threaded'] if matched else []

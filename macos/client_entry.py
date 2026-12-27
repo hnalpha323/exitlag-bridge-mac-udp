@@ -17,7 +17,7 @@ def main():
     config = json.loads((app / 'Contents/Resources/client.json').read_text())
     arguments = sys.argv[1:]
     if arguments not in (['--bridge-launch'], ['--bridge-launch', '--vulkan'],
-                         ['--bridge-launch', '--vulkan-threaded']):
+                         ['--bridge-launch', '--vulkan-threaded'], ['--bridge-launch', '--opengl']):
         os.execv('/usr/bin/open', ['open', '-a', config['bridge_app']])
     prefix = state / 'prefix'
     client = prefix / config['client_relative']
@@ -42,7 +42,12 @@ def main():
         pass
     for key in ('QT_QUICK_BACKEND', 'QT_OPENGL', 'WINELOADER', 'WINEDLLPATH', 'WINELOADERNOEXEC'):
         environment.pop(key, None)
-    if len(arguments) == 2:
+    if arguments[-1] == '--opengl':
+        # Mesa's software renderer starts a thread per core by default. On an
+        # Intel Mac one thread used a fifth of the CPU and drew more frames.
+        environment.update(QSG_RHI_BACKEND='opengl', QT_OPENGL='software', QSG_RENDER_LOOP='basic',
+                           LP_NUM_THREADS='1')
+    elif len(arguments) == 2:
         loop = 'threaded' if arguments[1] == '--vulkan-threaded' else 'basic'
         environment.update(QSG_RHI_BACKEND='vulkan', QSG_RENDER_LOOP=loop)
     else:

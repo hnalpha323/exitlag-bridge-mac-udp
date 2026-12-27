@@ -9,7 +9,7 @@ macOS labels its Dock icon **ExitLag**. Reopening that app or choosing **Show
 ExitLag dashboard** in the bridge menu restores its minimized window through
 macOS. The verified 5.25.0 client uses Vulkan with Qt's threaded render loop
 to reduce white flashes on Apple Silicon. On Intel Macs, Vulkan caused the
-flashes, so the launcher uses OpenGL. Earlier clients start with software
+flashes, so the launcher uses software OpenGL with one thread. Earlier clients start with software
 OpenGL to avoid a black window on Dock restore. Game graphics settings are unchanged.
 The wrapper's transparent red-and-white icon is extracted locally from the
 installed official client's dashboard assets. It has transparent padding to

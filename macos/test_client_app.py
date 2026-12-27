@@ -43,7 +43,8 @@ class ClientApplication(unittest.TestCase):
             app = client_app.prepare_client_app(state, exe, '/Applications/ExitLag Bridge.app')
             entry = app / 'Contents/MacOS/ExitLag'
             for flags, backend, loop in (([], 'opengl', 'basic'), (['--vulkan'], 'vulkan', 'basic'),
-                                         (['--vulkan-threaded'], 'vulkan', 'threaded')):
+                                         (['--vulkan-threaded'], 'vulkan', 'threaded'),
+                                         (['--opengl'], 'opengl', 'basic')):
                 with self.subTest(flags=flags), \
                         mock.patch.dict(os.environ, QT_QUICK_BACKEND='software', QT_OPENGL='desktop',
                                         QSG_RENDER_LOOP='inherited', QSG_RHI_BACKEND='d3d11'), \
@@ -59,6 +60,7 @@ class ClientApplication(unittest.TestCase):
                 self.assertEqual(environment['QSG_RHI_BACKEND'], backend)
                 self.assertEqual(environment['QSG_RENDER_LOOP'], loop)
                 self.assertNotIn('QT_QUICK_BACKEND', environment)
+                self.assertEqual(environment.get('LP_NUM_THREADS'), '1' if flags == ['--opengl'] else None)
                 self.assertEqual(environment.get('QT_OPENGL'), 'software' if backend == 'opengl' else None)
                 self.assertEqual(environment['EXITLAG_MACOS_SAFE_QT_TIMERS'], '1')
 
