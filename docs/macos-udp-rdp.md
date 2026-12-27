@@ -94,7 +94,7 @@ show how the client handles UDP.
 | The pinned Wine 11.17 runs on Intel without Rosetta, with the WMI check | Passed |
 | UDP and TCP through the real shim and Wine companion, with a stand-in client | Passed. 500 datagram round trips, median 1.4 ms |
 | Fallback to direct when the client stops, stalls or refuses | Passed |
-| UDP interception, process matching and return addresses with the real PF | Not run yet |
+| UDP interception, process matching and return addresses with the real PF | Passed in CI on macOS 15, Intel and Apple Silicon |
 | The official client signs in under Wine on Intel | **Not tested** |
 | TCP Remote Desktop through an ExitLag relay | **Not tested** |
 | UDP Remote Desktop through an ExitLag relay | **Not tested** |
