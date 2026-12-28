@@ -99,6 +99,19 @@ def client_pids(executable):
     return result
 
 
+class ClientWatch:
+    """Find the client without listing every process while it keeps running."""
+    def __init__(self, executable, clock=time.monotonic):
+        self.executable, self.clock = executable, clock
+        self.pids, self.expires = [], 0
+
+    def running(self):
+        if not self.pids or self.clock() >= self.expires or not all(map(alive, self.pids)):
+            self.pids = client_pids(self.executable)
+            self.expires = self.clock() + 10
+        return self.pids
+
+
 def client_crash_reports(state):
     """Identify client crash reports by metadata and signature, never payload."""
     users = Path(state) / 'prefix/drive_c/users'
@@ -309,7 +322,14 @@ def native_pids(resolver):
     count = resolver.lib.proc_listallpids(None, 0)
     pids = (ctypes.c_int * min(max(count + 128, 128), 131072))()
     count = resolver.lib.proc_listallpids(pids, ctypes.sizeof(pids))
-    return {resolver.path(pid): pid for pid in list(pids)[:max(0, count)] if pid > 0}
+    # Resolving a path is slow. Do it only for a program that could match.
+    names = {os.path.basename(native) for native in resolver.identities}
+    buffer, found = ctypes.create_string_buffer(4096), {}
+    for pid in pids[:max(0, count)]:
+        if pid > 0 and resolver.lib.proc_pidpath(pid, buffer, len(buffer)) > 0:
+            if os.path.basename(os.fsdecode(buffer.value)) in names:
+                found[resolver.path(pid)] = pid
+    return found
 
 
 def legacy_active():
@@ -395,6 +415,7 @@ def main():
     os.fchmod(log_fd, 0o600)
     log = os.fdopen(log_fd, 'ab', buffering=0)
     startup = ClientStartup(STATE)
+    watch = ClientWatch(executable)
     progress = RelayProgress()
     lease = Lease(args.parent)
     try:
@@ -427,7 +448,7 @@ def main():
                     startup.launched()
                     lease.enabled = True
                 try:
-                    pids = client_pids(executable)
+                    pids = watch.running()
                 except subprocess.SubprocessError:
                     # A failed process scan is not evidence that the client quit.
                     if STOPPING:

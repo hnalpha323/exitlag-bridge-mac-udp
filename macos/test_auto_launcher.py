@@ -325,7 +325,7 @@ class Lifecycle(unittest.TestCase):
             with mock.patch.object(agent, 'STATE', state), \
                     mock.patch.object(agent, 'STOPPING', False), \
                     mock.patch.object(sys, 'argv', ['auto_agent', '--parent', '9999']), \
-                    mock.patch.object(agent, 'alive', return_value=True), \
+                    mock.patch.object(agent, 'alive', side_effect=lambda pid: pid == 9999), \
                     mock.patch.object(agent.signal, 'signal'), \
                     mock.patch.object(agent, 'load_apps', return_value=[]), \
                     mock.patch.object(agent, 'NativeIdentity'), \
@@ -622,6 +622,28 @@ class DatagramRouting(unittest.TestCase):
         self.busy.return_value = True       # Captured sessions must not disable capture.
         self.session.enable()
         self.assertIn('proto udp', self.session.rules.read_text())
+
+    def test_running_client_is_not_searched_for_again(self):
+        now = [0]
+        with mock.patch.object(agent, 'client_pids', return_value=[41]) as scan, \
+                mock.patch.object(agent, 'alive', return_value=True) as alive:
+            watch = agent.ClientWatch('ExitLag.exe', clock=lambda: now[0])
+            for _ in range(5):
+                self.assertEqual(watch.running(), [41])
+            scan.assert_called_once()
+            alive.return_value = False      # It quit, so look again at once.
+            scan.return_value = []
+            self.assertEqual(watch.running(), [])
+            scan.return_value, alive.return_value = [42], True
+            self.assertEqual(watch.running(), [42])
+            now[0] = 11
+            watch.running()
+            self.assertEqual(scan.call_count, 4)
+
+    def test_native_search_finds_a_live_program_by_its_exact_path(self):
+        real = agent.NativeIdentity({}).path(os.getpid())
+        self.assertEqual(agent.native_pids(agent.NativeIdentity({real: 'x'})).get(real) is not None, True)
+        self.assertEqual(agent.native_pids(agent.NativeIdentity({'/no/such/program-x': 'x'})), {})
 
     def test_latency_switch_reaches_the_helper_and_is_off_by_default(self):
         control = self.folder / 'control'
