@@ -1,9 +1,10 @@
 # UDP and Remote Desktop on macOS
 
-> **Status: experimental. No live UDP route through ExitLag has been observed.**
-> The interception, the callbacks and the return path pass tests with a
-> stand-in client. Nobody has yet recorded the official client relaying a real
-> UDP session on macOS. [What is and is not verified](#what-is-verified)
+> **TCP works. UDP is experimental and unproven.**
+> Remote Desktop over TCP has run through ExitLag's relays on an Intel Mac.
+> UDP passes tests with a stand-in client, but nobody has yet recorded the
+> official client relaying a real UDP session on macOS.
+> [What is and is not verified](#what-is-verified)
 
 ## Set up Remote Desktop
 
@@ -19,7 +20,9 @@ You need the official ExitLag **5.25.0** client. Earlier clients route TCP only.
 4. Connect in Windows App.
 
 The default rule matches bundle ID `com.microsoft.rdc.macos` on TCP 3389, UDP
-3389 and UDP 3391. The server must also have RDP over UDP enabled and reachable.
+3389 and UDP 3391. For UDP, the server must have RDP over UDP enabled and
+reachable, and the Mac app must offer it. In our test it did not:
+[see the UDP result](#why-remote-desktop-stayed-on-tcp).
 
 ## Use another port or application
 
@@ -113,9 +116,18 @@ The window shows the median, jitter and failed checks from up to 20 results.
 | Fallback to direct when the client stops, stalls or refuses | Passed |
 | UDP interception, process matching and return addresses with the real PF | Passed in CI on macOS 15, Intel and Apple Silicon |
 | Latency comparison through the Wine companion, with simulated servers | Passed |
-| The official client signs in under Wine on Intel | **Not tested** |
-| TCP Remote Desktop through an ExitLag relay | **Not tested** |
-| UDP Remote Desktop through an ExitLag relay | **Not tested** |
+| The official 5.25.0 client signs in under Wine on Intel | Passed |
+| TCP Remote Desktop through an ExitLag relay on Intel | Passed in live sessions, with data in both directions |
+| The same on Apple Silicon | **Not tested** |
+| UDP Remote Desktop through an ExitLag relay | **Not observed.** The session never used UDP |
+
+### Why Remote Desktop stayed on TCP
+
+The test server was a Windows 10 PC that listened on UDP, with its UDP port
+reachable from the internet. When Windows App for Mac connected, Windows logged
+event 135 with "No Client UDP Support" and used TCP. Windows App's own help text
+describes its UDP setting as applying to Azure Virtual Desktop connections. Other
+versions of the app may behave differently.
 
 The Linux backend does not settle the open question. Its recorded UDP tests
 only cover datagrams that the client returned with their destination unchanged.

@@ -1,325 +1,203 @@
-# ExitLag for Linux and macOS — ExitLag Bridge
+# ExitLag Bridge for Mac and Linux
 
-> **This is a derivative of [Cheaux/exitlag-bridge](https://github.com/Cheaux/exitlag-bridge).**
-> It adds Intel Mac builds, experimental UDP handling on macOS and Remote
-> Desktop matching. The design, the Linux support and the game results below are
-> upstream's work. Release and issue links point to upstream, whose packages do
-> not include these changes. Report problems with the additions in this
-> repository. Both projects are GPL-3.0-only.
->
-> **UDP routing through ExitLag has not been observed on macOS yet.**
-> [Status, setup and limits](docs/macos-udp-rdp.md) ·
-> [Implementation notes](IMPLEMENTATION_NOTES.md)
+Use the official ExitLag Windows app on a Mac or Linux PC, and send your game or
+Remote Desktop connection through it.
 
-Run the official ExitLag Windows client on **Arch Linux**, **Ubuntu** and **Apple Silicon Mac**
-with this unofficial, open-source compatibility bridge. ExitLag Bridge provides
-graphical installers, a Wine compatibility layer and native game-traffic routing.
-Earlier versions supported World of Warcraft Classic Era gameplay on both platforms.
+This version adds **Intel Mac support** and **Microsoft Remote Desktop** to
+[Cheaux/exitlag-bridge](https://github.com/Cheaux/exitlag-bridge), which did the
+original work.
 
-> **Linux testing for ExitLag 5.25.0**
->
-> Bridge 0.4.1 passed startup and isolated TCP/UDP checks in Arch Linux and
-> Ubuntu VMs. An earlier Arch Linux play session confirmed two live TCP
-> connections through ExitLag. The new automatic game detection has passed
-> local tests and still needs a live gameplay check.
-> [Test details and limits](docs/compatibility.md#exitlag-5250-source-build)
+> [!IMPORTANT]
+> This is an unofficial, experimental project. It is not made, endorsed or
+> supported by ExitLag. You need your own ExitLag account with an active
+> subscription or trial. No ExitLag files are included here.
 
-[Project website](https://cheaux.github.io/exitlag-bridge/) ·
-[Get the current build](#install-exitlag-bridge-on-linux-or-mac) ·
-[Install and uninstall](installers/README.md) ·
-[Setup FAQ](docs/faq.md) ·
-[Games tested](#games-tested) ·
-[Report a game](https://github.com/Cheaux/exitlag-bridge/issues/new?template=game-compatibility.yml)
+**Jump to:** [What works](#what-works) · [Install on a Mac](#install-on-a-mac) ·
+[Use it with Remote Desktop](#use-it-with-remote-desktop) ·
+[Fix a problem](#fix-a-problem) · [Linux](#linux) · [More guides](#more-guides)
 
-> **Not affiliated with, endorsed by, or supported by ExitLag.**
-> This project contains no ExitLag code and redistributes no ExitLag files.
-> You need the official client and your own valid account and subscription.
+## What works
 
-## Install ExitLag Bridge on Linux or Mac
-
-For the official **ExitLag 5.25.0 x64** client, use the
-[Linux v0.4.1-alpha.4 release](https://github.com/Cheaux/exitlag-bridge/releases/tag/v0.4.1-alpha.4) or build the Mac installer from `main`.
-
-| Platform | Get Bridge 0.4.1 | Requirements |
-|---|---|---|
-| Linux x86_64 | [Portable archive](https://github.com/Cheaux/exitlag-bridge/releases/download/v0.4.1-alpha.4/exitlag-bridge-0.4.1-linux-x86_64.tar.gz) · [Ubuntu package](https://github.com/Cheaux/exitlag-bridge/releases/download/v0.4.1-alpha.4/exitlag-bridge_0.4.1-2_amd64.deb) · [Linux setup guide](docs/linux.md) | [Arch and CachyOS](docs/arch-linux.md) use the portable archive. Ubuntu can use the archive or the Debian package. |
-| Apple Silicon Mac | [Build and install the Mac package](installers/README.md#macos). | macOS 15+ and Rosetta. IPv4 TCP for WoW and Remote Desktop, with experimental UDP for Remote Desktop. |
-| Intel Mac | [Build and install the Mac package](installers/README.md#macos). | macOS 15+. Rosetta is not needed. Same routing as Apple Silicon. |
-
-On Linux, open **ExitLag**. The single shortcut starts the bridge and the
-official client together. **Choose your game and apply its route in the
-ExitLag dashboard**, then start the game or reconnect. You can open the
-dashboard with no game list. Reopen **ExitLag** during a session for status,
-[advanced mappings](docs/linux.md#advanced-mappings) or **Quit ExitLag**.
-On Mac, open **ExitLag Bridge**.
-
-On first use, the launcher shows **Download from ExitLag** and **Choose installer…**.
-Use the download button to open the official site, then use the file picker to
-select the Windows `.exe` you downloaded. Complete the vendor wizard. Keep
-`C:\ExitLag` and leave **Launch ExitLag** unchecked. Sign in directly when you
-open the official dashboard. The bridge and native routing helper start through the
-packaged app; end users do not need a developer Terminal script.
-
-Mac installers are unsigned and not notarized. The bridge code is free under
-GPL-3.0-only; the official ExitLag service still requires your own active account
-and subscription. See the [setup FAQ](docs/faq.md) for Wine, Proton, the NDIS
-warning, administrator prompts and compatibility limits.
-
-If you already use the bridge, follow the [Linux upgrade steps](docs/linux.md#upgrading-an-existing-installation)
-or the [Mac upgrade steps](installers/README.md#macos). Keep your existing Wine prefix.
-
-## How ExitLag works on Linux and macOS
-
-ExitLag's Windows client normally intercepts game connections through a Windows
-filtering driver. This bridge supplies the interception and steering layer on
-Linux/macOS while keeping the official client for login, route selection and
-relay transport.
-
-## How traffic flows
-
-```text
-Game <-> our native bridge <-> official ExitLag client under Wine
-                                  <-> ExitLag relay(s) <-> game server
-```
-
-For a recognized game connection, our bridge asks the official client's routing
-callback where that connection should go. The proven path returns a local ExitLag
-proxy endpoint. We steer the game's traffic into that proxy, and the official
-client carries it through its selected relay route. Return traffic follows the
-same chain back to the game.
-
-The complete setup uses ExitLag's service and relays. This project implements the
-native interception, process attribution and traffic steering; it does not
-independently implement ExitLag's remote route API or relay protocol. A valid
-official client, account and subscription are required.
-
-See the [installation instructions](installers/README.md) for source builds
-and [GitHub Releases](https://github.com/Cheaux/exitlag-bridge/releases)
-for installers, checksums and corresponding source archives.
-
-## Games tested
-
-ExitLag 5.24.2 showed “Wrong DLL present” under Wine on Linux and macOS.
-[Issue #1](https://github.com/Cheaux/exitlag-bridge/issues/1) tracks that startup error.
-
-| Game | Platform | Recorded result | Tested scope |
+| | Intel Mac | Apple Silicon Mac | Linux |
 |---|---|---|---|
-| World of Warcraft Classic Era | **Arch Linux, x86_64** | Working — maintainer verified | Real gameplay on Arch Linux with the original bridge. |
-| World of Warcraft Classic Era | macOS / Apple Silicon | Working | Stable gameplay and bidirectional world-server traffic through ExitLag. |
-| World of Warcraft Forever | Linux and macOS (Apple Silicon) | Working on earlier versions | The maintainer played on both platforms before ExitLag 5.24.2. |
-| World of Warcraft Forever | Arch Linux, ExitLag 5.25.0 | In-world TCP verified | The Wine socket adapter carried two simultaneous TCP connections in an earlier test with a one-launch TCP preference. |
-| World of Warcraft Forever | macOS (Apple Silicon), ExitLag 5.25.0 | Partial | The [optional TCP setting](macos/README.md#try-tcp-for-wow-forever) produced two in-world relays, including after a reconnect. UDP stays direct. |
-| Minecraft Java Edition | Native Linux | Unstable | Traffic was relayed, but sessions disconnected; not considered working gameplay. |
-| Dota 2 | Native Linux | Detection only | Game/UDP traffic recognized; relay steering was not established. |
-| Tibia | Native Linux | Detection only | In-world flows recognized; no redirect was supplied in the recorded test. |
-| PEAK | Arch Linux / Proton Experimental | Community report — relay unverified | AlexYT18 reported detection, UDP callbacks and lobby creation in his modified fork on November 5, 2026. The observed game-server flow passed through unchanged. [Report](https://github.com/AlexYT18/ExitLag-bridge/pull/1#issuecomment-6654023267). |
-| Other games | Linux / macOS | Untested | Community reports and pull requests are welcome. |
+| Remote Desktop over TCP | ✅ Works through ExitLag | 🟡 Built, not tried live | — |
+| Remote Desktop over UDP | ❌ Not proven | ❌ Not proven | — |
+| World of Warcraft Classic Era | 🟡 Built, not tried live | ✅ Played | ✅ Played |
+| World of Warcraft Forever | 🟡 Built, not tried live | 🟡 Partly works | 🟡 Partly works |
 
-These are the recorded results, not a guarantee for every OS, client build or
-transport. The Minecraft, Dota 2 and Tibia entries describe earlier Linux
-experiments; they have not been revalidated with the new packaged installer.
-See [compatibility and evidence](docs/compatibility.md) for limits and use the
-[game report template](.github/ISSUE_TEMPLATE/game-compatibility.yml) for new tests.
+The WoW results come from the original project, some with older ExitLag versions.
+[See every game and test](docs/compatibility.md#game-results-by-client-version).
 
-## macOS compatibility bridge
+**About UDP:** the bridge can capture UDP, but nobody has yet seen ExitLag carry a
+real UDP session on a Mac. In our test, Windows reported that Microsoft's Mac app
+did not offer UDP at all, so Remote Desktop used TCP.
+[Read the details](docs/macos-udp-rdp.md#what-is-verified).
 
-The [Mac launcher](macos/README.md) opens the official dashboard and shows routing status in the menu bar. The bridge routes selected WoW IPv4 TCP connections, and [Remote Desktop over TCP with experimental UDP](docs/macos-udp-rdp.md). IPv6 and WoW UDP stay direct. For Forever, close the game and choose **Show routing status → Use TCP for next launch** to try both connections over TCP. Compare Home and World in WoW.
+## How it works
 
-The release-preparation installers provide fresh setup on macOS and Linux. Users download the official Windows `.exe` from ExitLag, choose it in the bridge, and complete the vendor wizard themselves. Wine is downloaded separately from pinned upstream releases and checked by SHA-256. No proprietary client or account state is bundled. See [`installers/README.md`](installers/README.md) for packages, requirements, validation limits and removal.
+```mermaid
+flowchart LR
+    A["Windows App<br/>or your game"] --> B["ExitLag Bridge<br/>on your computer"]
+    B --> C["Official ExitLag app<br/>running in Wine"]
+    C --> D["ExitLag's<br/>servers"]
+    D --> E["Your PC or<br/>game server"]
+```
 
-## Does this include the commercial NetFilter SDK?
+ExitLag normally relies on a Windows driver to pick up your connections. The
+bridge does that job on a Mac or Linux. The official app still handles your
+sign-in, chooses the route and carries the traffic.
 
-No. The bridge supplies its own `nfapi.dll` compatibility implementation and a
-presence-only `nfextlag.sys` stub. The official client still calls that interface,
-but packet routing is performed by our native backend. Linux's open-source
-nftables/NFQUEUE is separate from the commercial SDK. Users obtain the official
-ExitLag installer themselves. See `THIRD_PARTY.md` for interface provenance and
-runtime licensing.
+If ExitLag has no route for a connection, the bridge sends it the normal way.
 
-## Release status
+## Install on a Mac
 
-This is an experimental public prerelease. The source-only repository excludes
-prior development history and private network traces. See
-[compatibility and evidence](docs/compatibility.md) for user-verified Linux
-WoW gameplay, observed Mac gameplay, automated installer coverage and untested
-cases. Mac installers are unsigned and not notarized.
+There is no ready-made Mac download, so you build the installer once on your own
+Mac.
 
-The interface provenance review remains open; see
-[THIRD_PARTY.md](THIRD_PARTY.md) and
-[the review record](docs/provenance-review.md). No statement here represents
-vendor endorsement or legal approval.
+**You need:**
 
-## Build the Linux bridge from source
+- macOS 15 or later, and an administrator password
+- Python 3.10 or newer
+- Apple's command line tools. Run `xcode-select --install` if you don't have them.
+- On Apple Silicon only: Rosetta
+- The official **ExitLag 5.25.0** Windows installer. The app links you to it.
 
-For ExitLag 5.25.0, follow the [0.4.1 package build](installers/README.md#build-the-linux-packages).
-It builds the updated Wine modules as well as the native helper. The manual
-commands below describe the original developer setup for earlier clients.
-For a packaged installation, use the [Linux guide](docs/linux.md) or the
-[Mac installer guide](installers/README.md#macos).
+### 1. Build the installer
 
-## Requirements
+Open Terminal and run these one at a time. The build can take a while.
 
-The original developer setup uses the tools below. For the current package,
-see [build prerequisites](installers/README.md#build-the-linux-packages).
+```sh
+git clone https://github.com/hnalpha323/exitlag-bridge-mac-udp.git ~/exitlag-bridge
+```
 
-| | |
+```sh
+cd ~/exitlag-bridge
+```
+
+```sh
+python3 installers/build_runtime.py payloads --output installers/payloads
+```
+
+```sh
+bash macos/app/build.sh
+```
+
+### 2. Install the bridge
+
+```sh
+open "macos/app/dist/ExitLag Mac Setup.pkg"
+```
+
+Follow the installer, then open **ExitLag Bridge** from Applications. The package
+is not signed or notarized by Apple, so build it yourself instead of using a copy
+from someone else.
+
+### 3. Add ExitLag
+
+1. Click **Download from ExitLag** and save the Windows `.exe` file.
+2. Click **Choose installer…** and select that file.
+3. In the ExitLag wizard, keep the folder as `C:\ExitLag` and untick
+   **Launch ExitLag** at the end.
+4. If you see the NDIS driver warning `0x80004001`, click **OK**. The bridge does
+   that driver's job.
+5. Sign in when the ExitLag dashboard opens.
+
+To update later, run `git pull`, then repeat the two build commands and step 2.
+Your sign-in and settings are kept.
+
+## Use it with Remote Desktop
+
+1. Close any open Remote Desktop session.
+2. In the ExitLag dashboard, find **Remote Desktop** and apply its route. Pick a
+   region close to the PC you are connecting to.
+3. Connect in **Windows App** (formerly Microsoft Remote Desktop).
+4. Click the bridge's icon in the menu bar and choose **Show routing status**. An
+   active TCP connection there means ExitLag is carrying your session.
+
+A connection that is already open can't be moved. After you change a route,
+disconnect, wait about 10 seconds and reconnect.
+
+**Is your PC on a port other than 3389?**
+[Add your port](docs/macos-udp-rdp.md#use-another-port-or-application) first.
+
+### See whether ExitLag helps
+
+In **Show routing status**, turn on **Measure Remote Desktop latency**. It compares
+your normal connection with ExitLag, side by side. It is off by default.
+
+One evening test over a long-distance connection gave:
+
+| | Normal | Through ExitLag |
+|---|---|---|
+| Latency | 287 ms | **242 ms** |
+| Jitter (how much it varies) | about 86 ms | **about 12 ms** |
+| Failed checks | 0 of 20 | 0 of 20 |
+
+This is one person's result, so yours will differ. ExitLag also can't repair
+packet loss between you and your internet provider.
+
+## Fix a problem
+
+| What you see | What to do |
 |---|---|
-| OS | Linux with `nftables` and NFQUEUE (`libmnl`) |
-| Wine | verified against 11.17 Staging |
-| Privileges | the backend needs `CAP_NET_ADMIN`; the runners use `sudo` |
-| ExitLag | the official client, installed by you into a Wine prefix |
-| Build | `clang-cl`, `lld-link`, `llvm-dlltool`, `llvm-readobj`, a C compiler, GNU make, pkg-config and the libmnl and libnftables development files |
+| Remote Desktop still connects directly | Apply the route in ExitLag first, then disconnect and reconnect. |
+| The status window shows no connection | Check your [port setting](docs/macos-udp-rdp.md#use-another-port-or-application), then quit and reopen the bridge. |
+| The dashboard doesn't appear | Choose **Show ExitLag dashboard** in the menu bar. The first start can take a minute. |
+| The dashboard is frozen | Choose **Restart unresponsive dashboard** in the menu bar if it is offered. |
+| It lags or drops even with a route | Turn on the latency comparison. If both columns look bad, the cause is probably your own connection or the remote PC. |
 
-The original Linux gameplay setup was developed and verified on Arch Linux
-(kernel 7.2, nftables 1.1.7) with Wine 11.17 Staging. Packaged installer checks
-also pass on Ubuntu 22.04 and 24.04. These checks are separate from gameplay
-evidence in the tested-games table. Other Wine versions may need the
-crash-guard set re-checked — `tools/check-exitlag-abi.sh` tells you whether they
-do.
-
-## Setup
-
-Use this manual setup only with the legacy developer prefix. The packaged
-0.4.1 launcher manages its own Wine files.
+For more detail, run this from the project folder:
 
 ```sh
-make -C backend            # the privileged helper
-shim/nfapi/build.sh        # the nfapi compatibility shim
-
-# install the shim over the client's own nfapi.dll
-cp shim/nfapi/build/nfapi.dll /path/to/your/ExitLag/
-
-tools/exitlag-doctor.sh    # check everything before running
+python3 macos/doctor.py --routes
 ```
 
-`exitlag-doctor.sh` is the first thing to run when something does not work. Each
-failure states what is wrong, why it matters, and what to do.
+Still stuck? Read the [FAQ](docs/faq.md) or
+[open an issue](https://github.com/hnalpha323/exitlag-bridge-mac-udp/issues).
+Remove server addresses and account details before you post anything.
 
-Wine also needs a few prefix-local fixes — a WMI class Wine does not implement,
-an OpenGL rendering setting, and guards for imports Wine does not export. See
-`docs/wine-setup.md`. All of them are reversible and none modifies your system
-Wine installation.
+## Remove it from a Mac
 
-## Running
+Quit the bridge, then run **ExitLag Bridge Uninstall.pkg** from
+`macos/app/dist/`. Your ExitLag settings stay on the Mac in case you reinstall.
 
-```sh
-tools/run-exitlag-production.sh                                   # start the client
-# enable your game in ExitLag's UI as usual
-sudo env TEST_DEST=any ENABLE_REDIRECT=1 backend/run-tcp-redirect.sh
-```
+## Linux
 
-Routing activates when ExitLag has an active route **and** the backend can
-attribute a connection to that game's identity. Start the backend before the
-game connects: an already-established socket cannot be moved.
+Linux support is the original project's work, and it has ready-made downloads.
+Follow the [Linux guide](docs/linux.md), or the [Arch notes](docs/arch-linux.md)
+for Arch and CachyOS. Those downloads don't include the Mac changes made here.
 
-Interrupt the runner to stop. It removes its nftables table on exit, including
-on Ctrl-C or a crash, and traffic keeps flowing if the backend dies (`queue …
-bypass` is a kernel-level fail-open, not application logic).
+## Safety and privacy
 
-## Routing games outside ExitLag's own prefix
+- **Administrator access:** redirecting connections needs a small helper that runs
+  as root. ExitLag itself runs as your normal user.
+- **Your account:** you sign in inside the official app. The bridge does not log
+  your password or the contents of your traffic.
+- **Your subscription:** ExitLag's own sign-in and subscription checks stay in
+  place.
+- **Limits:** IPv4 only. IPv6 connections bypass ExitLag.
 
-In the packaged Linux app, select your game in ExitLag. The bridge recognizes
-[eligible WoW Forever connections](docs/linux.md#wow-forever-on-linux)
-automatically. If ExitLag cannot identify another game, use
-[Advanced mappings](docs/linux.md#advanced-mappings).
+Read the [security review](docs/security-review.md) for the Linux design and the
+[Mac technical guide](macos/README.md) for the Mac helper.
 
-For a standalone developer run, supply the native helper with a mapping file.
+## More guides
 
-```sh
-sudo env EXITLAG_IDENTITY_MAP=/path/to/games.map \
-     TEST_DEST=any ENABLE_REDIRECT=1 backend/run-tcp-redirect.sh
-```
-
-One entry per line, `SOURCE<TAB>WINDOWS_PATH` — **a literal tab**, because paths
-contain spaces:
-
-```text
-# native Linux game: the real executable
-/opt/mygame/bin/game	C:\Games\Supported Game\game.exe
-
-# another Wine prefix: the prefix, not the executable
-wineprefix:/home/user/prefixes/mygame	C:\Games\Supported Game\Game.exe
-
-# Proton: the compatdata prefix for that app id
-wineprefix:/home/user/.local/share/Steam/steamapps/compatdata/12345/pfx	C:\Games\Supported Game\Game.exe
-```
-
-Matching is exact. A malformed map stops the backend from starting.
-
-- **Use a dedicated prefix for manual Wine or Proton mappings.** A socket
-  can belong to the prefix's `wineserver` when the connection starts. A
-  `wineprefix:` mapping applies to every program in the same prefix.
-- **Loading a map makes matching strict for everything**, including games inside
-  ExitLag's own prefix. Anything unmapped keeps its real identity and is not
-  routed. Without this, any process could impersonate a game by putting the
-  right string in its command line.
-
-See `docs/process-identity-translation.md` and `backend/identity-map.example`.
-
-## Security model
-
-The backend runs as root, because NFQUEUE and nftables require it. Its control
-socket is therefore treated as an attack surface:
-
-- only **root or the account that owns the ExitLag process** may connect
-- connections must additionally prove knowledge of a **per-session token**,
-  generated fresh on every start, published `0600` to that user, compared in
-  constant time, verified before any routing command is served, never logged,
-  and removed on exit
-- redirect targets are restricted to **loopback**; PID lookups are restricted to
-  PIDs the backend itself reported
-- all state lives in one dedicated `inet exitlag` nftables table, removed
-  atomically on exit; a table it cannot prove it owns is never deleted
-
-A process running as your user that can read your files can still impersonate
-the shim. See `docs/security-review.md` and `docs/rpc-surface.md`.
-
-## Known limitations
-
-- ExitLag's **Redirection method must stay Automatic**; NDIS needs a Windows
-  driver that does not exist here.
-- **Route analysis protocol: prefer TCP.** ICMP works but many ISPs rate-limit
-  it enough that ExitLag reports failure.
-- Active **UDP rewriting is IPv4 only**.
-- Whether ExitLag's UI *lists* an external process as a detected session is
-  untested; routing works regardless.
-- Not tested: physical link down/up, and sessions beyond about 25 minutes.
-
-## Troubleshooting
-
-Run `tools/exitlag-doctor.sh` first.
-
-| Symptom | Likely cause |
+| I want to… | Read |
 |---|---|
-| ExitLag crashes opening a settings page | crash guards missing, or a different Wine build — run `tools/check-exitlag-abi.sh` |
-| Client runs, nothing is steered | backend not running, or started after the game connected |
-| An external game is not routed | missing identity-map entry, or wrong source form — Wine/Proton need `wineprefix:` |
-| Backend refuses to start | leftover table or lock from an unclean exit; the doctor says which |
-| `REFUSED shim connection` | something other than your ExitLag tried to drive the backend |
+| Set up Remote Desktop, ports or UDP | [Remote Desktop and UDP on macOS](docs/macos-udp-rdp.md) |
+| Build or install in more detail | [Installer guide](installers/README.md) |
+| Check a game | [Compatibility and evidence](docs/compatibility.md) |
+| Understand the Mac changes | [Implementation notes](IMPLEMENTATION_NOTES.md) |
+| Understand the design | [Architecture](docs/architecture.md) |
+| Develop or test on Linux | [Linux developer setup](docs/linux-developer.md) |
+| Contribute | [Contributing](CONTRIBUTING.md) |
 
-Debug logging:
+## Credits and license
 
-```sh
-EXITLAG_NFAPI_TRACE=1 tools/run-exitlag-gameprefix.sh
-```
+Built on [Cheaux/exitlag-bridge](https://github.com/Cheaux/exitlag-bridge). The
+design, the Linux support and the WoW work are theirs. Report problems with the
+Intel Mac or Remote Desktop additions here, not to them.
 
-Normal logs record startup, connections, routing decisions, identity
-translation, warnings and cleanup. Both logs cap at 8 MB and keep one previous
-generation. Account credentials are never logged.
-
-## Tests
-
-```sh
-tests/run-all.sh unit          # no privileges, no ExitLag needed
-sudo tests/run-all.sh all      # everything available here
-```
-
-Tests that need the official client **skip with a reason** rather than failing,
-so a fresh checkout is not mistaken for a broken one. See `docs/testing.md` and
-`docs/test-matrix.md`.
-
-## Licensing
-
-Our own code is licensed GPL-3.0-only. Third-party provenance and obligations,
-including one component whose redistribution status is explicitly unresolved:
-see `THIRD_PARTY.md`.
+Licensed under [GPL-3.0-only](LICENSE), like the original. Some components have
+their own terms, and the review of one interface's origin is still open. See
+[third-party notices](THIRD_PARTY.md).

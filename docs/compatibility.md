@@ -118,6 +118,14 @@ Their source reports establish the scope above, not current-version support.
 The Minecraft tests carried real relay traffic and then disconnected; detection
 or byte counters alone must not be relabelled as working gameplay.
 
+## Remote Desktop on an Intel Mac
+
+On December 28, 2026, Windows App ran over TCP through ExitLag 5.25.0's relays on
+an Intel Mac with macOS 15.7.1. One evening comparison of 20 checks each gave 242 ms
+with about 12 ms of jitter through ExitLag, and 287 ms with about 86 ms direct. That
+is one connection on one evening, not a general result. UDP was not used.
+[Remote Desktop and UDP details](macos-udp-rdp.md#what-is-verified)
+
 ## Community report — PEAK on AlexYT18’s fork
 
 On November 5, 2026, AlexYT18 reported a local test on Arch Linux x86_64,
@@ -137,7 +145,7 @@ applies to Alex’s fork and has not been reproduced with this project’s relea
 
 Mac live-game testing used Apple Silicon, macOS 27.2 and Wine 11.17 Staging.
 The current Mac adapter recognizes Classic Era and Forever at the standard WoW
-installation paths and supports IPv4 TCP only. Linux uses exact executable or
+installation paths and supports IPv4 TCP only for WoW. Linux uses exact executable or
 Wine-prefix mappings; UDP/IPv6 experiments do not imply support for every game.
 
 Further tests include reboot and sleep recovery, additional Macs, longer
