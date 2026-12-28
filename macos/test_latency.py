@@ -1,5 +1,6 @@
 """Latency comparison against loopback servers with known delays."""
 import socket
+import statistics
 import threading
 import time
 import unittest
@@ -17,6 +18,7 @@ class Server:
     """Accepts, optionally spends time connecting onward, then answers late."""
     def __init__(self, delay, setup=0, answer=CONFIRM):
         self.delay, self.setup, self.answer, self.received = delay, setup, answer, []
+        self.held = []          # Real delays. A busy machine sleeps longer than asked.
         self.sock = socket.create_server(('127.0.0.1', 0))
         self.endpoint = self.sock.getsockname()
         threading.Thread(target=self.run, daemon=True).start()
@@ -34,8 +36,10 @@ class Server:
             time.sleep(self.setup)
             data = client.recv(100)
             if data:
+                start = time.perf_counter()
                 self.received.append(data)
                 time.sleep(self.delay)
+                self.held.append((time.perf_counter() - start) * 1000)
                 client.sendall(self.answer)
 
 
@@ -51,18 +55,21 @@ class Monitor(unittest.TestCase):
             lambda *_: (socket.create_connection(relay.endpoint, timeout=1), routed))
         self.addCleanup(monitor.close)
         monitor.update((1, APP.identity, origin.endpoint, relayed))
-        deadline = time.monotonic() + 8
+        deadline = time.monotonic() + 20
         while monitor.snapshot()['direct']['checks'] < count and time.monotonic() < deadline:
             time.sleep(.02)
         return monitor
 
     def test_both_paths_are_timed_the_same_way(self):
         # Time the proxy spends reaching the server must not count.
-        origin, relay = Server(.12), Server(.04, setup=.06)
-        result = self.run_checks(origin, relay).snapshot()
+        origin, relay = Server(.12), Server(.04, setup=.3)
+        with mock.patch.object(latency, 'SETTLE', .5):
+            result = self.run_checks(origin, relay).snapshot()
         self.assertEqual(result['state'], 'measuring')
-        self.assertAlmostEqual(result['direct']['latency_ms'], 120, delta=25)
-        self.assertAlmostEqual(result['relay']['latency_ms'], 40, delta=25)
+        for name, server in (('direct', origin), ('relay', relay)):
+            measured = result[name]['latency_ms']
+            self.assertGreaterEqual(measured, min(server.held) - 1)
+            self.assertLess(measured - statistics.median(server.held), 100)
         self.assertEqual(set(origin.received + relay.received), {latency.HELLO})
 
     def test_unrouted_session_never_shows_a_relay_number(self):
